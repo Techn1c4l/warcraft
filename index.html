@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title></title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<!-- <header><h1>Warcraft II: Схватка</h1><p>Локальная битва на одном устройстве · Победа при 5 убийствах</p></header> -->
+<main>
+<section class="panel">
+ <div class="top">
+  <div>
+    <div class="turn" id="turn"></div>
+    <div class="muted" id="round"></div>
+  </div>
+  <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+    <span id="turnModeLabel" class="small"></span>
+    <label class="toggle">
+      <input type="checkbox" id="tableMode">
+      <span id="tableModeLabel"></span>
+    </label>
+    <label class="toggle">
+      <input type="checkbox" id="adviceToggle" checked>
+      <span id="adviceToggleLabel"></span>
+    </label>
+    <label class="toggle">
+      <input type="checkbox" id="soundToggle" checked>
+      <span id="soundToggleLabel"></span>
+    </label>
+    <b><span id="hordeScoreLabel"></span> <span id="hs">0</span> – <span id="allianceScoreLabel"></span> <span id="as">0</span></b></div></div>
+ <div class="teams">
+  <div class="team horde">
+    <h2 id="hordeHeading"></h2>
+    <div class="units" id="horde"></div>
+  </div>
+  <div class="team alliance"><h2 id="allianceHeading"></h2><div class="units" id="alliance"></div></div></div>
+ <p class="muted" id="gameInstructions"></p>
+</section>
+<aside class="panel">
+ <div class="section" id="selectedUnitLabel"></div><div id="selected" class="muted"></div>
+ <div class="section" id="actionsLabel" style="margin-top:14px"></div><div class="actions"><button id="attack" class="primary"></button><button id="end"></button></div>
+ <div id="abilities"></div>
+ <div id="cancelAbilityControl" class="actions" style="display:none;margin-top:8px"><button id="cancelAbility" type="button"></button></div>
+ <div id="hint" class="hint"></div>
+ <div class="section" id="combatLogLabel" style="margin-top:16px"></div><div id="log" class="log"></div><button id="logDialogButton" type="button"></button>
+ <div class="actions" style="margin-top:9px"><button id="new"></button><button id="rules"></button></div>
+</aside></main>
+<div class="modal" id="modal"><div class="dialog"><h2 id="mt"></h2><div id="mb" class="rules"></div><div id="mbuttons"></div></div></div>
+<div id="diceDialog" role="dialog" aria-modal="true" aria-labelledby="diceDialogTitle">
+  <div class="dice-card">
+    <div class="dice-dialog-head"><h2 id="diceDialogTitle"></h2></div>
+    <p id="diceIntro" class="dice-intro"></p>
+  <div id="diceResultMirror" class="dice-result dice-result-mirror" aria-live="polite"></div>
+    <div class="dice-grid">
+      <section id="attackDicePanel" class="dice-player" aria-label="">
+        <div class="dice-identity"><img id="attackDiceIcon" class="dice-avatar" alt=""><h3 id="attackDicePlayer"></h3></div>
+        <div id="attackDiceUnit" class="dice-unit"></div>
+        <div id="attackDiceHealth" class="dice-health"></div>
+        <div id="attackDie" class="die" aria-live="polite">?</div>
+        <div class="dice-mirror-result" id="attackMirrorResult"></div>
+        <div class="dice-effects"><b id="attackEffectsTitle"></b><div id="attackDiceEffects" class="dice-effects-content"></div></div>
+        <button id="attackRollButton" type="button"></button>
+      </section>
+
+      <section id="defenseDicePanel" class="dice-player" aria-label="">
+        <div class="dice-identity"><img id="defenseDiceIcon" class="dice-avatar" alt=""><h3 id="defenseDicePlayer"></h3></div>
+        <div id="defenseDiceUnit" class="dice-unit"></div>
+        <div id="defenseDiceHealth" class="dice-health"></div>
+        <div id="defenseDie" class="die" aria-live="polite">?</div>
+        <div class="dice-mirror-result" id="defenseMirrorResult"></div>
+        <div class="dice-effects"><b id="defenseEffectsTitle"></b><div id="defenseDiceEffects" class="dice-effects-content"></div></div>
+        <button id="defenseRollButton" type="button"></button>
+      </section>
+    </div>
+    <div id="diceStatus" class="dice-status" aria-live="polite"></div>
+    <div id="diceResult" class="dice-result" aria-live="polite">Roll the dice to see the result.</div>
+    <div class="dice-footer">
+      <button id="diceResolveButton" class="primary" type="button" disabled></button>
+      <button id="cancelDiceDialogButton" class="primary" type="button" aria-label="Close"></button>
+    </div>
+  </div>
+</div>
+<div id="openingDiceDialog" role="dialog" aria-modal="true" aria-labelledby="openingDiceDialogTitle">
+  <div class="dice-card">
+    <div class="dice-dialog-head"><h2 id="openingDiceDialogTitle"></h2></div>
+    <p id="openingDiceIntro" class="dice-intro"></p>
+    <div class="dice-grid">
+      <section id="openingAttackDicePanel" class="dice-player" aria-label="">
+        <div class="dice-identity"><img id="openingAttackDiceIcon" class="dice-avatar" alt=""><h3 id="openingAttackDicePlayer"></h3></div>
+        <div id="openingAttackDiceUnit" class="dice-unit"></div>
+        <div id="openingAttackDie" class="die" aria-live="polite">?</div>
+        <button id="openingAttackRollButton" type="button"></button>
+      </section>
+      <section id="openingDefenseDicePanel" class="dice-player" aria-label="">
+        <div class="dice-identity"><img id="openingDefenseDiceIcon" class="dice-avatar" alt=""><h3 id="openingDefenseDicePlayer"></h3></div>
+        <div id="openingDefenseDiceUnit" class="dice-unit"></div>
+        <div id="openingDefenseDie" class="die" aria-live="polite">?</div>
+        <button id="openingDefenseRollButton" type="button"></button>
+      </section>
+    </div>
+    <div id="openingDiceStatus" class="dice-status" aria-live="polite"></div>
+    <div class="opening-mode" id="openingModeControl">
+      <button type="button" id="modeAlternating" class="mode-button"></button>
+      <button type="button" id="modeWholeTeam" class="mode-button"></button>
+    </div>
+    <div id="openingDiceResult" class="dice-result" aria-live="polite"></div>
+    <div class="dice-footer">
+      <button id="openingDiceResolveButton" class="primary" type="button" disabled></button>
+      <button id="openingDicePassButton"></button>
+    </div>
+  </div>
+</div>
+<div id="logDialog" role="dialog" aria-modal="true" aria-labelledby="logDialogTitle">
+  <div class="log-dialog-card">
+    <div class="log-dialog-head"><h2 id="logDialogTitle"></h2><button id="closeLogDialog" type="button"></button></div>
+    <div id="logDialogContent" class="log"></div>
+  </div>
+</div>
+<div id="adviceBubble" aria-hidden="true"></div>
+<script src="language.js"></script>
+<script src="data.js"></script>
+<script src="effects.js"></script>
+<script src="abilities.js"></script>
+<script src="advice.js"></script>
+<script src="logic.js"></script>
+</body></html>
