@@ -56,8 +56,10 @@ function adviceIsHealer(unit) {
 
 // "Can still use its ability" — for the advice functions to decide whether
 // to suggest an ability or an attack.
-function adviceCanAbility(unit) {
-  return !(activationLocked && active()?.id === unit.id && unit.usedB);
+function adviceCanAbility(unit, definition) {
+  if (!activationLocked) return true;
+  if (active()?.id !== unit.id) return true;
+  return !abilitySlotUsed(unit, definition);
 }
 
 function adviceCanAttack(unit) {
@@ -205,18 +207,18 @@ const UNIT_ADVICE = {
         .filter(e => e.hp >= 3 && e.hp <= 4)
         .sort((a, b) => a.hp - b.hp)[0];
       if (bashTarget) {
-        return L.advice.grunt.shieldBash(bashTarget.name);
+        return L.advice.grunt.shieldBashTargeted(bashTarget.name);
       }
     }
 
     // 4. Shield Bash — fallback: the safest option when nothing more
     //    specific applies. Guarantees the attack lands.
-    if (canAbility && enemies.length) {
-      const fallbackTarget = enemies.sort((a, b) => a.hp - b.hp)[0];
-      return L.advice.grunt.shieldBashFallback(fallbackTarget.name);
-    }
+    // if (canAbility && enemies.length) {
+    //   const fallbackTarget = enemies.sort((a, b) => a.hp - b.hp)[0];
+    //   return L.advice.grunt.shieldBashFallback(fallbackTarget.name);
+    // }
 
-    return null;
+    return L.advice.grunt.shieldBash;
   },
 
   troll: (unit) => {
@@ -365,6 +367,7 @@ const UNIT_ADVICE = {
   footman: (unit) => {
     const canAbility = adviceCanAbility(unit);
     const allies     = adviceAllies(unit);
+    const enemies    = adviceEnemies(unit);
 
     if (!canAbility) return null;
 
@@ -374,13 +377,30 @@ const UNIT_ADVICE = {
       return L.advice.footman.intercept(woundedAlly.name);
     }
 
-    // 2. Shield Wall — Footman is wounded.
+    // 2. Sunder — an enemy with a positive effect the Footman can strip
+    //    (only when Stance is up; otherwise it's just 2 damage).
+    const stanceUp = hasEffect(unit, 'defensiveStance');
+    if (stanceUp && enemies.length) {
+      const buffed = enemies.find(e =>
+        Array.isArray(e.effects) && e.effects.some(eff => eff.kind === 'positive')
+      );
+      if (buffed) {
+        return L.advice.footman.sunder(buffed.name);
+      }
+    }
+
+    // 3. Defensive Stance — Footman is wounded (or about to be).
     if (adviceIsWounded(unit)) {
       return L.advice.footman.defensiveStance;
     }
 
-    // 3. Retaliation — fallback (always decent).
-    return L.advice.footman.retaliation;
+    // 4. Sunder — fallback damage (any enemy).
+    if (enemies.length) {
+      const target = enemies.sort((a, b) => a.hp - b.hp)[0];
+      return L.advice.footman.sunderPlain(target.name);
+    }
+
+    return L.advice.sunderPlain;
   },
 
   archer: (unit) => {
@@ -517,11 +537,12 @@ const UNIT_ADVICE = {
 // --- Entry point ------------------------------------------------------------
 
 function getAdvice(unit) {
-  if (!unit || !alive(unit)) return null;
-  if (over) return null;
-  const fn = UNIT_ADVICE[unit.id];
-  if (!fn) return null;
   try {
+    if (!unit || !alive(unit)) return null;
+    if (over) return null;
+    const fn = UNIT_ADVICE[unit.id];
+    if (!fn) return null;
+  
     return fn(unit);
   } catch (e) {
     return null;

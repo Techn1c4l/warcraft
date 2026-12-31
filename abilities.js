@@ -369,11 +369,24 @@ function abilityIntercept({ caster, allies, selectTarget, finish })
   });
 }
 
-function abilityRetaliation({ caster, definition, finish })
+function abilitySunder({ caster, enemies, selectTarget, definition, finish })
 {
-  addEffect(caster, createEffect('retaliation', { amount: definition.amount }));
-  addLog(L.logs.retaliationReady(caster.name));
-  finish();
+  selectTarget(L.prompts.enemy, enemies, target =>
+  {
+    hit(target, definition.amount, caster, 'ability');
+
+    const removed = stripOnePositiveEffect(target);
+
+    if (removed)
+    {
+      addLog(L.logs.sunderStrip(
+        target.name,
+        L.effectNames[removed] || removed
+      ));
+    }
+
+    finish();
+  });
 }
 
 function abilityAimedShot({ caster, enemies, selectTarget, definition, finish })
@@ -640,7 +653,8 @@ const ABILITY_HANDLERS = Object.freeze({
   whirlwind: abilityWhirlwind,
   defensiveStance: abilityDefensiveStance,
   intercept: abilityIntercept,
-  retaliation: abilityRetaliation,
+  // retaliation: abilityRetaliation,
+  sunder: abilitySunder,
   aimedShot: abilityAimedShot,
   silencingShot: abilitySilencingShot,
   dodge: abilityDodge,

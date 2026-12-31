@@ -2,6 +2,7 @@
 // 1. Runtime state and shared game helpers
 // -----------------------------------------------------------------------------
 
+const version = "1.0.0";
 const $ = id => document.getElementById(id);
 const U = {};
 const order = ["horde", "alliance"];
@@ -47,10 +48,13 @@ const team = () => {
   }
   return turn % 2 === 0 ? firstTeam : enemy(firstTeam);
 };
+function isDualAbilityMode() {
+  return turnMode === "wholeTeam";
+}
 const enemy = teamId => teamId === "horde" ? "alliance" : "horde";
 const roster = teamId => GAME_DATA.teams[teamId].units.map(definition => U[definition.id]);
 const availableUnits = teamId => {
-  const notYet = unit => !activatedThisRound[teamId].includes(unit.id);
+const notYet = unit => !activatedThisRound[teamId].includes(unit.id);
 
   // Once the order is locked (after round 1), return the units in the
   // locked order — the player can't reorder them.
@@ -97,7 +101,7 @@ const SAVE_VERSION = 4;
 // Only mutable gameplay fields are persisted. Names, icons, ability definitions,
 // team membership, and max HP always come from the current GAME_DATA definitions.
 const SAVED_UNIT_FIELDS = [
-  'hp', 'usedA', 'usedB', '_dead', 'medals'
+  'hp', 'usedA', 'usedB', 'usedOff', 'usedDef', '_dead'
 ];
 
 function initializeUnits() {
@@ -111,9 +115,10 @@ function initializeUnits() {
         medals: { kills: 0, help: 0 },
         usedA: false,
         usedB: false,
+        usedOff: false,
+        usedDef: false,
         _dead: false
       };
-      
     }
   }
 }
@@ -557,6 +562,8 @@ function prepareUnitActivation(unit)
 
   unit.usedA = false;
   unit.usedB = false;
+  unit.usedOff = false;
+  unit.usedDef = false;
 
   // Let effects decide what expires at activation start.
   dispatchEffects(unit, 'onActivationStart', { unit: unit });
@@ -688,19 +695,20 @@ function restoreHealth(target, requestedAmount, sourceName)
 // HP transfers (Life Drain and Dark Pact) also restore HP to the recipient.
 // If that recipient has Mortal Throw's block, the transfer is prevented and
 // the donor keeps their HP; there is no one-sided health loss.
-function transferHealth(donor, recipient, requestedAmount, sourceName)
-{
-  const amount = Math.max(0, Math.min(
-    requestedAmount,
-    donor.hp - 1,
-    recipient.maxHp - recipient.hp
-  ));
 
-  if (amount <= 0) return 0;
+function transferHealth(donor, recipient, requestedAmount, sourceName, donorAmount)
+{
+  const cost = donorAmount !== undefined ? donorAmount : requestedAmount;
+  const gain = requestedAmount;
+
+  const actualCost = Math.max(0, Math.min(cost, donor.hp - 1));
+  const actualGain = Math.max(0, Math.min(gain, recipient.maxHp - recipient.hp));
+
+  if (actualCost <= 0 || actualGain <= 0) return 0;
 
   const context = {
     type: 'heal',
-    amount: amount,
+    amount: actualGain,
     sourceName: sourceName,
     cancelled: false
   };
@@ -709,7 +717,7 @@ function transferHealth(donor, recipient, requestedAmount, sourceName)
 
   if (context.cancelled) return 0;
 
-  donor.hp -= context.amount;
+  donor.hp -= actualCost;
   recipient.hp += context.amount;
   return context.amount;
 }
@@ -809,32 +817,6 @@ function damage(target, amount, source)
     kill(source ? source.team : null, target, source || null);
   }
   return dealt;
-}
-
-function transferHealth(donor, recipient, requestedAmount, sourceName, donorAmount)
-{
-  const cost = donorAmount !== undefined ? donorAmount : requestedAmount;
-  const gain = requestedAmount;
-
-  const actualCost = Math.max(0, Math.min(cost, donor.hp - 1));
-  const actualGain = Math.max(0, Math.min(gain, recipient.maxHp - recipient.hp));
-
-  if (actualCost <= 0 || actualGain <= 0) return 0;
-
-  const context = {
-    type: 'heal',
-    amount: actualGain,
-    sourceName: sourceName,
-    cancelled: false
-  };
-
-  dispatchEffects(recipient, 'beforeHeal', context);
-
-  if (context.cancelled) return 0;
-
-  donor.hp -= actualCost;
-  recipient.hp += context.amount;
-  return context.amount;
 }
 
 // -----------------------------------------------------------------------------
@@ -1461,7 +1443,6 @@ function resolveOpeningRoll(pass) {
     ? (winner === "horde" ? "alliance" : "horde")
     : winner;
 
-  // turnMode was set via setTurnMode() when the dialog opened / buttons clicked.
   matchStarted = true;
   openingRollState = null;
   $("openingDiceDialog").classList.remove("open");
@@ -1488,8 +1469,6 @@ function ability(id) {
       cancelPendingAction();
       return;
     }
-
-    // Choosing a different ability cancels the previous target selection.
     mode = "";
     pending = null;
   } else if (mode === "target") {
@@ -1501,34 +1480,30 @@ function ability(id) {
 
   const definition = caster.abilities.find(item => item.id === id);
   if (!definition || (hasEffect(caster, 'silence') && alive(caster))) return;
-  if (activationLocked && caster.usedB) return;
+  if (activationLocked && abilitySlotUsed(caster, definition)) return;
 
   const handler = ABILITY_HANDLERS[id];
-
   if (!handler) {
     addLog(L.logs.abilityMissing(definition.name));
     return;
   }
 
   caster = lockSelectedUnit();
-  if (!caster || !alive(caster) || hasEffect(caster, 'silence') || caster.usedB) return;
+  if (!caster || !alive(caster) || hasEffect(caster, 'silence') || abilitySlotUsed(caster, definition)) return;
 
   const allies = roster(caster.team).filter(alive);
   const enemies = roster(enemy(caster.team)).filter(alive);
 
   const finish = () => {
-    caster.usedB = true;
+    abilitySlotMarkUsed(caster, definition);
     dispatchEffects(caster, 'onAbilityUse', { caster: caster });
     render();
-
     playAbilitySound(definition);
   };
 
   const selectTarget = (prompt, targets, onSelect, onSkip = null, allowEmpty = false) => {
-    if (!targets.length)
-    {
-      if (allowEmpty)
-      {
+    if (!targets.length) {
+      if (allowEmpty) {
         addLog(L.logs.noValidTargets);
         mode = "";
         pending = null;
@@ -1542,14 +1517,23 @@ function ability(id) {
     pick(prompt, targets.map(u => u.id), onSelect, onSkip, id);
   };
 
-  handler({
-    caster,
-    definition,
-    allies,
-    enemies,
-    finish,
-    selectTarget
-  });
+  handler({ caster, definition, allies, enemies, finish, selectTarget });
+}
+
+function abilityClass(definition) {
+  return definition.class === 'defensive' ? 'defensive' : 'offensive';
+}
+
+function abilitySlotUsed(unit, definition) {
+  if (!isDualAbilityMode()) return unit.usedB;
+  return abilityClass(definition) === 'defensive' ? unit.usedDef : unit.usedOff;
+}
+
+function abilitySlotMarkUsed(unit, definition) {
+  unit.usedB = true;
+  if (!isDualAbilityMode()) return;
+  if (abilityClass(definition) === 'defensive') unit.usedDef = true;
+  else unit.usedOff = true;
 }
 
 // -----------------------------------------------------------------------------
@@ -1575,10 +1559,10 @@ function renderStatusEffects(unit, unavailable)
 {
   const chips = collectEffectRenders(unit);
 
-  if (unavailable)
-  {
-    chips.push({ icon: null, label: L.ui.unitUsedThisRound });
-  }
+  // if (unavailable)
+  // {
+  //   chips.push({ icon: null, label: L.ui.unitUsedThisRound });
+  // }
 
   return chips.map(chip =>
   {
@@ -1654,7 +1638,7 @@ function renderAdvice() {
   }
 
   bubble.style.display = "block";
-  bubble.classList.toggle("horde-facing", unit.team === "horde");
+  // bubble.classList.toggle("horde-facing", unit.team === "horde");
 
   // (positioning code as before)
 
@@ -1772,21 +1756,22 @@ function renderBoard() {
       }
       const orderNumber = orderPos >= 0 ? orderPos + 1 : null;
 
+      const tick = unavailable ? `<span class="acted-tick" title="${escapeHtml(L.ui.unitUsedThisRound)}">✓</span>` : "";
+
       return `
-      <div class="unit ${alive(unit) ? "" : "dead"} ${unavailable ? "unavailable" : ""}" data-id="${unit.id}">
-        <img class="unit-icon" src="${path("characters", unit.icon)}" alt=""
-             onerror="this.style.display='none'">
-        <b>${unit.name}</b>
-        <span class="small">${GAME_DATA.teams[unit.team].name} </span> ${orderNumber ? ` <span class="order-number">${orderNumber}</span>` : ""}
-        <div class="bar"><span class="unit-hp-${getHPBarClass(unit.hp / unit.maxHp)}" style="width:${100 * unit.hp / unit.maxHp}%"></span></div>
-        <span class="small">${unit.hp}/${unit.maxHp} ${L.ui.hp} ${alive(unit) ? "" : L.ui.deadUnit}</span>
-        <div class="medals">
+        <div class="unit ${alive(unit) ? "" : "dead"} ${unavailable ? "unavailable" : ""}" data-id="${unit.id}">
+          <img class="unit-icon" src="${path("characters", unit.icon)}" alt=""
+              onerror="this.style.display='none'">
+          <b>${unit.name}${tick}</b>
+          <span class="small">
           <span class="medal kill-medals">☠️ ${unit.medals.kills}</span>
-          <span class="medal help-medals">⭐ ${unit.medals.help}</span>
+            <span class="medal help-medals">⭐ ${unit.medals.help}</span>
+            ${orderNumber ? `</span> <span class="order-number">${orderNumber}</span>` : ""}
+          <div class="bar"><span class="unit-hp-${getHPBarClass(unit.hp / unit.maxHp)}" style="width:${100 * unit.hp / unit.maxHp}%"></span></div>
+          <span class="small">${unit.hp}/${unit.maxHp} ${L.ui.hp} ${alive(unit) ? "" : L.ui.deadUnit}</span>
+          <div class="tags">${renderStatusEffects(unit)}</div>
         </div>
-        <div class="tags">${renderStatusEffects(unit, unavailable)}</div>
-      </div>
-    `;
+      `;
     }).join("");
 
     // Rebuild cards only when their data changes; selection only toggles classes.
@@ -1856,7 +1841,7 @@ function render() {
 
   if (unit) {
     const attackUsed = activationLocked && unit.usedA;
-    const abilityUsed = activationLocked && unit.usedB;
+    // const abilityUsed = activationLocked && unit.usedB;
     const actionUnitAlive = activationLocked ? alive(unit) : true;
 
     $("abilities").innerHTML = unit.abilities.map(definition => {
@@ -1864,12 +1849,19 @@ function render() {
         ? definition.desc(definition)
         : definition.desc;
 
+      const cls = abilityClass(definition);
+      const clsIcon = cls === 'defensive' ? '🛡️' : '⚔️';
+
+      const slotUsed = activationLocked && abilitySlotUsed(unit, definition);
+      const silenced = hasEffect(unit, 'silence') && alive(unit);
+      const chosen = mode === "target" && pending?.abilityId === definition.id;
+
       return `
-        <button class="ability ${mode === "target" && pending?.abilityId === definition.id ? "chosen" : ""}" data-ab="${definition.id}"
-          ${over || (abilityUsed && !(mode === "target" && pending?.abilityId === definition.id)) || (hasEffect(unit, 'silence') && alive(unit)) || !actionUnitAlive ? "disabled" : ""}>
+        <button class="ability ${chosen ? "chosen" : ""} ability-${cls}" data-ab="${definition.id}"
+          ${over || (slotUsed && !chosen) || silenced || !actionUnitAlive ? "disabled" : ""}>
           <img src="${path("abilities", definition.icon)}"
-               onerror="this.style.visibility='hidden'">
-          <span><b>${definition.name}</b><small>${description}</small></span>
+              onerror="this.style.visibility='hidden'">
+          <span><b>${definition.name} <span class="ability-class-icon">${clsIcon}</span></b><small>${description}</small></span>
         </button>
       `;
     }).join("");
@@ -1993,6 +1985,8 @@ function applyLanguage() {
 //   setTimeout(renderAdvice, 700);
 //   saveGame();
 // };
+
+$("versionLabel").textContent = L.ui.version(version);
 
 $("adviceToggle").onchange = () => {
   renderAdvice();

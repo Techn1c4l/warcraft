@@ -131,6 +131,13 @@ const LANGUAGE = {
           return `Наносит ${n} ${plural(n, 'урон', 'урона', 'уронов')} врагу, атаковавшему Пехотинца, до следующего хода Пехотинца.`;
         }
       },
+      sunder: {
+        name: "Сокрушение",
+        desc: definition => {
+          const n = definition.amount;
+          return `Наносит ${n} ${plural(n, 'урон', 'урона', 'уронов')} врагу и снимает один положительный эффект с цели.`;
+        }
+      },
       aimedShot: {
         name: "Прицельный выстрел",
         desc: definition => {
@@ -145,7 +152,7 @@ const LANGUAGE = {
       },
       dodge: {
         name: "Уклонение",
-        desc: "Позволяет избежать следующей атаки или вредного эффекта."
+        desc: "Позволяет избежать следующего вредного эффекта."
       },
       exorcism: {
         name: "Экзорцизм",
@@ -204,18 +211,19 @@ const LANGUAGE = {
       grunt: {
         execute: name => `${name} еле стоит — Казнь!`,
         shieldWall: `Кровь на тебе, орк. Щит!`,
-        shieldBash: name => `Оглуши ${name} и бей!`
+        shieldBash: `Бей щитом, добей топором!`,
+        shieldBashTargeted: name => `Оглуши ${name} и бей!`
       },
       // Troll
       troll: {
         regeneration: "Раны кровоточат — Регенерация...",
-        mortalThrow: name => `${name} подранен, а их лекарь ещё не ходил — бросай топор!`,
+        mortalThrow: name => `${name} подранен — бросай топор!`,
         firebomb: "Есть враги — жги!"
       },
       // Ogre
       ogre: {
         runes: name => `${name} подран — Руны на него!`,
-        curseOfWeakness: name => `${name} силён — прокляни его, пусть бьёт слабее!`,
+        curseOfWeakness: name => `${name} силён — прокляни его!`,
         bloodlust: `Кровь кипит — Жажда крови!`,
         haste: `Ускорение — пусть бьёт дважды!`
       },
@@ -232,7 +240,9 @@ const LANGUAGE = {
       footman: {
         intercept: unit => `Союзник ${unit} ранен - я могу перехватить следующую атаку!`,
         defensiveStance: "Мне нужно прикрыться щитом!",
-        retaliation: "Я применю Возмездие!"
+        // retaliation: "Я применю Возмездие!",
+        sunder: name =>`У ${name} есть защита — Сокрушение сорвёт её и нанесёт 2 урона.`,
+        sunderPlain: name =>`Сокрушение — надёжные 2 урона по ${name}.`,
       },
       // Archer
       archer: {
@@ -260,6 +270,7 @@ const LANGUAGE = {
       }
     },
     ui: {
+      version: (version) => `Версия: ${version}`,
       horde: "Орда",
       alliance: "Альянс",
       turnModeLabel: (modeName) => `Режим: ${modeName}`,
@@ -379,7 +390,6 @@ const LANGUAGE = {
       shield: value => `Глухая оборона: поглощает до ${value} урона`,
       armor: value => `Нечестивая броня: поглощает до ${value} урона`,
       dodgeAttacker: "Уклонение: может защитить от ответного эффекта",
-      dodgeDefender: "Уклонение: отменит эту атаку",
       invisible: "Невидимость: обычная атака промахнётся",
       stance: value => `Оборонительная стойка: поглощает до ${value} урона`,
       retaliation: amount => `Возмездие: нанесёт ${amount} ${plural(amount, 'урон', 'урона', 'уронов')} в ответ при потере очков здоровья`,
@@ -397,7 +407,7 @@ const LANGUAGE = {
       invisible: "Невидимость",
       silenced: "Безмолвие",
       haste: "Ускорение",
-      bonus: value => `Бонус +${value}`,
+      attackBonus: value => `Бонус атаки +${value}`,
       runes: "Руны",
       stance: amount => `Оборонительная стойка ${amount}`,
       intercept: "Перехват",
@@ -423,6 +433,7 @@ const LANGUAGE = {
       hitDamage: (source, amount, target, hp, maxHp) => `${source} наносит ${amount} ${plural(amount, 'урон', 'урона', 'уронов')} бойцу ${target} (${hp}/${maxHp} очков здоровья).`,
       damage: (amount, target, hp, maxHp) => `${target} получает ${amount} ${plural(amount, 'урон', 'урона', 'уронов')} (${hp}/${maxHp} очков здоровья).`,
       retaliationDamage: (name, amount) => `Возмездие наносит ${amount} ${plural(amount, 'урон', 'урона', 'уронов')} бойцу ${name}.`,
+      sunderStrip: (targetName, effectName) => `Сокрушение снимает с ${targetName}: ${effectName}.`,
       runes: name => `Руны срабатывают против ${name}.`,
       defensiveStance: (name, amount) => `${name} получает ${amount} ${plural(amount, 'единицу', 'единицы', 'единиц')} Оборонительной стойки.`,
       stanceAbsorb: amount => `Оборонительная стойка поглощает ${amount}.`,

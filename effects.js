@@ -156,6 +156,25 @@ function stripEffectsByCategory(unit, category)
   return removed;
 }
 
+function stripOnePositiveEffect(unit)
+{
+  if (!unit || !Array.isArray(unit.effects))
+  {
+    return null;
+  }
+
+  const index = unit.effects.findIndex(effect => effect && effect.kind === 'positive');
+
+  if (index === -1)
+  {
+    return null;
+  }
+
+  const removed = unit.effects[index];
+  unit.effects.splice(index, 1);
+  return removed.id;
+}
+
 function stripShieldEffects(unit)
 {
   return stripEffectsByCategory(unit, 'shield');
@@ -450,16 +469,16 @@ registerEffect('dodge', function(data)
     id: 'dodge',
     data: {},
     kind: 'positive',
-    category: 'mitigation',
+    category: 'abilityMitigation',
     handlers: {
-      beforeDamage(context, unit)
-      {
-        addLog(L.logs.dodge(
-          unit.name,
-          context.kind === 'attack' ? L.ui.normalAttack : L.ui.abilityEffect
-        ));
-        return { cancelled: true, consumeEffect: true };
-      },
+      // beforeDamage(context, unit)
+      // {
+      //   addLog(L.logs.dodge(
+      //     unit.name,
+      //     context.kind === 'attack' ? L.ui.normalAttack : L.ui.abilityEffect
+      //   ));
+      //   return { cancelled: true, consumeEffect: true };
+      // },
 
       beforeHarmful(context, unit)
       {
@@ -480,10 +499,10 @@ registerEffect('dodge', function(data)
         return L.effects.dodgeAttacker;
       },
 
-      dicePreviewDefender()
-      {
-        return L.effects.dodgeDefender;
-      }
+      // dicePreviewDefender()
+      // {
+      //   return L.effects.dodgeDefender;
+      // }
     }
   };
 });
@@ -629,60 +648,60 @@ registerEffect('intercept', function(data)
   };
 });
 
-registerEffect('retaliation', function(data)
-{
-  const amount = typeof data.amount === 'number' ? data.amount : 2;
+// registerEffect('retaliation', function(data)
+// {
+//   const amount = typeof data.amount === 'number' ? data.amount : 2;
 
-  return {
-    id: 'retaliation',
-    data: { amount: amount },
-    kind: 'positive',
-    category: 'counter',
-    handlers: {
-      afterDamage(context, unit)
-      {
-        const source = context.source;
+//   return {
+//     id: 'retaliation',
+//     data: { amount: amount },
+//     kind: 'positive',
+//     category: 'counter',
+//     handlers: {
+//       afterDamage(context, unit)
+//       {
+//         const source = context.source;
 
-        if (!source || source.team === unit.team || context.dealt <= 0)
-        {
-          return {};
-        }
+//         if (!source || source.team === unit.team || context.dealt <= 0)
+//         {
+//           return {};
+//         }
 
-        // Suppress hit()'s generic log and print the retaliation-specific
-        // message ourselves, using the amount that actually landed.
-        const dealt = hit(source, this.data.amount, unit, 'ability', {
-          skipReactions: true,
-          silent: true
-        });
+//         // Suppress hit()'s generic log and print the retaliation-specific
+//         // message ourselves, using the amount that actually landed.
+//         const dealt = hit(source, this.data.amount, unit, 'ability', {
+//           skipReactions: true,
+//           silent: true
+//         });
 
-        if (dealt > 0)
-        {
-          addLog(L.logs.retaliationDamage(source.name, dealt));
-        }
+//         if (dealt > 0)
+//         {
+//           addLog(L.logs.retaliationDamage(source.name, dealt));
+//         }
 
-        return { consumeEffect: true };
-      },
+//         return { consumeEffect: true };
+//       },
 
-      onActivationStart(context, unit)
-      {
-        return { consumeEffect: true };
-      },
+//       onActivationStart(context, unit)
+//       {
+//         return { consumeEffect: true };
+//       },
 
-      renderEffect()
-      {
-        return {
-          icon: 'retaliation.png',
-          label: L.status.retaliation
-        };
-      },
+//       renderEffect()
+//       {
+//         return {
+//           icon: 'retaliation.png',
+//           label: L.status.retaliation
+//         };
+//       },
 
-      dicePreviewDefender()
-      {
-        return L.effects.retaliation(this.data.amount);
-      }
-    }
-  };
-});
+//       dicePreviewDefender()
+//       {
+//         return L.effects.retaliation(this.data.amount);
+//       }
+//     }
+//   };
+// });
 
 registerEffect('runes', function(data)
 {
@@ -761,7 +780,7 @@ registerEffect('bloodlust', function(data)
       {
         return {
           icon: 'bloodlust.png',
-          label: L.status.bonus(this.data.amount)
+          label: L.status.attackBonus(this.data.amount)
         };
       },
 
@@ -846,7 +865,7 @@ registerEffect('curseOfWeakness', function(data)
 
       dicePreviewAttacker()
       {
-        return L.effects.weakness(this.data.amount);
+        return L.effects.curseOfWeakness(this.data.amount);
       }
     }
   };
