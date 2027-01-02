@@ -265,16 +265,13 @@ function collectEffectRenders(unit)
   for (const effect of unit.effects)
   {
     const handler = effect.handlers && effect.handlers.renderEffect;
-
-    if (typeof handler !== 'function')
-    {
-      continue;
-    }
+    if (typeof handler !== 'function') continue;
 
     const chip = handler.call(effect, unit);
 
     if (chip && chip.label)
     {
+      chip.kind = effect.kind || 'neutral';
       chips.push(chip);
     }
   }

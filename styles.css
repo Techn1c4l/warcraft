@@ -55,7 +55,7 @@ header p {
   color: #aeb9c1;
 }
 main {
-  max-width: 1200px;
+  max-width: 1000px;
   margin: auto;
   padding: 16px;
   display: grid;
@@ -90,6 +90,11 @@ main {
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 10px;
+}
+body:not(.table-mode) .team-board {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .team h2 {
   margin: 0 0 8px;
@@ -215,6 +220,72 @@ main {
 .bar span.unit-hp-low {
   background: #c8635a;
 }
+.bar-with-preview {
+  position: relative;
+}
+.hp-preview {
+  color: #ffd54f;
+}
+/* .bar-with-preview {
+  position: relative;
+}
+
+.bar-with-preview .bar-actual-fill {
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  opacity: 0.5;
+  z-index: 0;
+}
+.bar-with-preview .bar-preview-fill {
+  position: relative;
+  opacity: 1;
+  z-index: 1;
+}
+.bar-with-preview .bar-lost-fill {
+  position: absolute;
+  top: 0; bottom: 0;
+  background: repeating-linear-gradient(45deg, #e53935, #e53935 4px, transparent 4px, transparent 8px);
+  opacity: 0.7;
+  z-index: 1;
+} */
+
+.bar-with-preview .bar-actual-fill {
+  position: absolute; left: 0; top: 0; bottom: 0;
+  opacity: 0.3; z-index: 0;
+}
+.bar-with-preview .bar-preview-fill {
+  position: relative; opacity: 1; z-index: 1;
+}
+
+.bar-with-preview .bar-lost-fill {
+  position: absolute;
+  top: 0; bottom: 0;
+  background: repeating-linear-gradient(
+    45deg,
+    #e53935 0,
+    #e53935 4px,
+    transparent 4px,
+    transparent 8px
+  );
+  opacity: 0.85;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.bar-with-preview  .bar-heal-fill {
+  position: absolute;
+  top: 0; bottom: 0;
+  background: repeating-linear-gradient(
+    45deg,
+    #4caf50 0,
+    #4caf50 4px,
+    transparent 4px,
+    transparent 8px
+  );
+  opacity: 0.85;
+  z-index: 2;
+  pointer-events: none;
+}
 .medals {
   display: flex;
   gap: 8px;
@@ -247,6 +318,20 @@ main {
   align-items: center;
   gap: 5px;
   line-height: 1.25;
+  width: 100%;
+  padding: 2px 2px 2px 5px;
+  outline: 1px solid #ffd54a;
+  border-radius: 5px;
+}
+.status-effect-positive {
+  outline-color: #4caf50;
+  background: rgba(76, 175, 80, 0.12);
+  color: #a5d6a7;
+}
+.status-effect-negative {
+  outline-color: #e53935;
+  background: rgba(229, 57, 53, 0.12);
+  color: #ef9a9a;
 }
 .status-icon {
   display: inline-flex;
@@ -453,7 +538,7 @@ body.table-mode main > aside {
   overflow: auto;
   padding: 8px 12px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   column-gap: 12px;
   align-content: center;
 }
@@ -890,6 +975,10 @@ body.table-mode #diceDialog .dice-result-mirror {
   padding: 14px;
   text-align: center;
   min-width: 0;
+}
+#openingDiceDialog .opening-hp {
+  display: flex;
+  justify-content: center;
 }
 body.table-mode #openingDiceDialog .dice-player.horde-facing {
   transform: rotate(180deg);

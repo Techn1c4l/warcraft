@@ -3,11 +3,6 @@
 // ---------------------------------------------------------------------------
 
 // Pick the form for `n` from [one, few, many].
-//   plural(1, 'очко', 'очка', 'очков')  → 'очко'
-//   plural(2, 'очко', 'очка', 'очков')  → 'очка'
-//   plural(5, 'очко', 'очка', 'очков')  → 'очков'
-//   plural(11, 'очко', 'очка', 'очков') → 'очков'
-//   plural(21, 'очко', 'очка', 'очков') → 'очко'
 function plural(n, one, few, many) {
   const abs = Math.abs(n) % 100;
   if (abs >= 11 && abs <= 19) return many;
@@ -15,6 +10,21 @@ function plural(n, one, few, many) {
   if (last === 1) return one;
   if (last >= 2 && last <= 4) return few;
   return many;
+}
+
+function getAbility(unitId, abilityId) {
+  if (typeof GAME_DATA === "undefined" || !GAME_DATA || !GAME_DATA.teams) return null;
+
+  for (const teamId of Object.keys(GAME_DATA.teams)) {
+    const team = GAME_DATA.teams[teamId];
+    if (!team || !Array.isArray(team.units)) continue;
+    const unit = team.units.find(u => u && u.id === unitId);
+    if (!unit || !Array.isArray(unit.abilities)) continue;
+
+    const ability = unit.abilities.find(a => a && a.id === abilityId);
+    if (ability) return ability;
+  }
+  return null;
 }
 
 const LANGUAGE = {
@@ -34,7 +44,10 @@ const LANGUAGE = {
     abilities: {
       shieldWall: {
         name: "Глухая оборона",
-        desc: definition => `Поглощает до ${definition.amount} урона; не суммируется и действует до начала следующей активации или полного поглощения.`
+        desc: definition => {
+          const n = scaledAmount(definition.amount, definition);
+          return `Поглощает ${n} ${plural(n, 'единицу', 'единицы', 'единиц')} урона.`
+        }
       },
       shieldBash: {
         name: "Удар щитом",
@@ -42,13 +55,13 @@ const LANGUAGE = {
       },
       execute: {
         name: "Казнь",
-        desc: definition => `Уничтожает цель, у которой осталось не более ${definition.amount} очков здоровья. Урон не может быть поглощен.`
+        desc: definition => `Уничтожает цель, у которой осталось не более ${Math.round(definition.percent * 100)}% здоровья. Урон не может быть поглощен.`
       },
       regeneration: {
         name: "Регенерация",
         desc: definition => {
-          const n = definition.amount;
-          return `Восстанавливает бойцу ${n} ${plural(n, 'очко', 'очка', 'очков')} здоровья.`;
+          const n = scaledAmount(definition.amount, definition);
+          return `Восстанавливает ${n} ${plural(n, 'единицу', 'единицы', 'единиц')} здоровья.`
         }
       },
       mortalThrow: {
@@ -58,23 +71,23 @@ const LANGUAGE = {
       firebomb: {
         name: "Зажигательная бомба",
         desc: definition => {
-          const immediate = definition.amounts[0];
-          const burn = definition.amounts[1];
-          return `Наносит ${immediate} ${plural(immediate, 'урон', 'урона', 'уронов')} немедленно и ${burn} ${plural(burn, 'урон', 'урона', 'уронов')}, если цель применяет способность.`;
+          const base = scaledAmount(definition.amounts[0], definition);
+          const bonus = scaledAmount(definition.amounts[1], definition);
+          return `Наносит ${base} ${plural(base, 'единицу', 'единицы', 'единиц')} урона и ${bonus} ${plural(bonus, 'единицу', 'единицы', 'единиц')} урона при использовании целью способности.`
         }
       },
       bloodlust: {
         name: "Жажда крови",
         desc: definition => {
-          const n = definition.amount;
-          return `Следующая обычная атака союзника наносит +${n} ${plural(n, 'урон', 'урона', 'уронов')}.`;
+          const n = scaledAmount(definition.amount, definition);
+          return `Следующая обычная атака союзника наносит +${n} ${plural(n, 'единицу', 'единицы', 'единиц')} урона.`;
         }
       },
       runes: {
         name: "Руны",
         desc: definition => {
-          const n = definition.amount;
-          return `Следующий враг, ранивший выбранного союзника, получает ${n} ${plural(n, 'урон', 'урона', 'уронов')}. Срабатывает один раз.`;
+          const n = scaledAmount(definition.amount, definition);
+          return `Следующий враг, ранивший выбранного союзника, получает ${n} ${plural(n, 'единицу', 'единицы', 'единиц')} урона.`;
         }
       },
       haste: {
@@ -83,33 +96,39 @@ const LANGUAGE = {
       },
       curseOfWeakness: {
         name: "Проклятие слабости",
-        desc: definition => `Следующая обычная атака цели наносит на ${definition.amount} меньше урона.`
+        desc: definition => {
+          const n = scaledAmount(definition.amount, definition);
+          return `Следующая обычная атака цели наносит на ${n} ${plural(n, 'единицу', 'единицы', 'единиц')} меньше урона.`;
+        }
       },
       unholyArmor: {
         name: "Нечестивая броня",
         desc: definition => {
-          const n = definition.amount;
-          return `Поглощает ${n} ${plural(n, 'урон', 'урона', 'уронов')} от атак и способностей до следующего хода бойца.`;
+          const n = scaledAmount(definition.amount, definition);
+          return `Поглощает ${n} ${plural(n, 'единицу', 'единицы', 'единиц')} урона от атак и способностей до следующего хода бойца.`;
         }
       },
       lifeDrain: {
         name: "Вытягивание жизни",
-        desc: definition => `Переносит до ${definition.amount} очков здоровья от врага, не снижая его здоровье ниже 1. Урон не может быть поглощен.`
+        desc: definition => {
+          const n = scaledAmount(definition.amount, definition);
+          return `Переносит до ${n} ${plural(n, 'единицы', 'единиц', 'единиц')} здоровья от врага, не снижая его здоровье ниже 1. Урон не может быть поглощен.`
+        }
       },
       darkPact: {
         name: "Тёмный союз",
         desc: definition => {
-          const cost = definition.amounts[0];
-          const gain = definition.amounts[1];
-          return `Восстанавливает ${gain} ${plural(gain, 'очко', 'очка', 'очков')} здоровья получателю за счет ${cost} ${plural(cost, 'очко', 'очка', 'очков')} здоровья донора. У донора должно остаться минимум 1 очко здоровья.`;
+          const cost = scaledAmount(definition.amounts[0], definition);
+          const gain = scaledAmount(definition.amounts[1], definition);
+          return `Восстанавливает ${gain} ${plural(gain, 'единицу', 'единицы', 'единиц')} здоровья получателю за счет ${cost} ${plural(cost, 'единицы', 'единиц', 'единиц')} здоровья донора. У донора должно остаться минимум 1 единица здоровья.`;
         }
       },
       deathAndDecay: {
         name: "Смерть и разложение",
         desc: definition => {
-          const base = definition.amounts[0];
-          const bonus = definition.amounts[1];
-          return `Наносит ${base} ${plural(base, 'урон', 'урона', 'уронов')} всем вражеским бойцам и ${bonus} ${plural(bonus, 'урон', 'урона', 'уронов')} дополнительно бойцу с наибольшим количеством очков здоровья.`;
+          const base = scaledAmount(definition.amounts[0], definition);
+          const bonus = scaledAmount(definition.amounts[1], definition);
+          return `Наносит ${base} ${plural(base, 'единицу', 'единицы', 'единиц')} урона всем вражеским бойцам и ${bonus} ${plural(bonus, 'единицу', 'единицы', 'единиц')} урона дополнительно бойцу с наибольшим количеством единиц здоровья.`;
         }
       },
       whirlwind: {
@@ -118,7 +137,10 @@ const LANGUAGE = {
       },
       defensiveStance: {
         name: "Оборонительная стойка",
-        desc: definition => `Поглощает ${definition.amount} урона от каждой атаки или способности до следующего хода бойца.`
+        desc: definition => {
+          const n = scaledAmount(definition.amount, definition);
+          return `Поглощает ${plural(n, 'единицу', 'единицы', 'единиц')} урона от каждой атаки или способности до следующего хода бойца.`
+        }
       },
       intercept: {
         name: "Перехват",
@@ -127,23 +149,23 @@ const LANGUAGE = {
       retaliation: {
         name: "Возмездие",
         desc: definition => {
-          const n = definition.amount;
-          return `Наносит ${n} ${plural(n, 'урон', 'урона', 'уронов')} врагу, атаковавшему Пехотинца, до следующего хода Пехотинца.`;
+          const n = scaledAmount(definition.amount, definition);
+          return `Наносит ${n} ${plural(n, 'единицу', 'единицы', 'единиц')} урона врагу, атаковавшему Пехотинца, до следующего хода Пехотинца.`;
         }
       },
       sunder: {
         name: "Сокрушение",
         desc: definition => {
-          const n = definition.amount;
-          return `Наносит ${n} ${plural(n, 'урон', 'урона', 'уронов')} врагу и снимает один положительный эффект с цели.`;
+          const n = scaledAmount(definition.amount, definition);
+          return `Наносит ${n} ${plural(n, 'единицу', 'единицы', 'единиц')} урона врагу и снимает один положительный эффект с цели.`;
         }
       },
       aimedShot: {
         name: "Прицельный выстрел",
         desc: definition => {
-          const base = definition.amounts[0];
-          const below = definition.amounts[1];
-          return `Наносит врагу ${base} ${plural(base, 'урон', 'урона', 'уронов')}, и ${below} ${plural(below, 'урон', 'урона', 'уронов')} дополнительно, если у цели меньше половины здоровья.`;
+          const base = scaledAmount(definition.amounts[0], definition);
+          const below = scaledAmount(definition.amounts[1], definition);
+          return `Наносит врагу ${base} ${plural(base, 'единицу', 'единицы', 'единиц')} урона, или ${below} ${plural(below, 'единицу', 'единицы', 'единиц')} урона, если у цели меньше половины здоровья.`;
         }
       },
       silencingShot: {
@@ -157,20 +179,23 @@ const LANGUAGE = {
       exorcism: {
         name: "Экзорцизм",
         desc: definition => {
-          const n = definition.amount;
-          return `Наносит врагу ${n} ${plural(n, 'урон', 'урона', 'уронов')}. Игнорирует эффекты брони и защиты.`;
+          const n = scaledAmount(definition.amount, definition);
+          return `Наносит врагу ${n} ${plural(n, 'единицу', 'единицы', 'единиц')} урона. Игнорирует эффекты брони и защиты.`;
         }
       },
       heal: {
         name: "Исцеление",
-        desc: definition => `Восстанавливает союзнику до ${definition.amount} очков здоровья.`
+        desc: definition => {
+          const n = scaledAmount(definition.amount, definition);
+          return `Восстанавливает союзнику до ${n} ${plural(n, 'единицы', 'единиц', 'единиц')} здоровья.`;
+        }
       },
       holyShock: {
         name: "Шок небес",
         desc: definition => {
-          const damage = definition.amounts[0];
-          const heal = definition.amounts[1];
-          return `Наносит врагу ${damage} ${plural(damage, 'урон', 'урона', 'уронов')} и восстанавливает Паладину ${heal} ${plural(heal, 'очко', 'очка', 'очков')} здоровья.`;
+          const damage = scaledAmount(definition.amounts[0], definition);
+          const heal = scaledAmount(definition.amounts[1], definition);
+          return `Наносит врагу ${damage} ${plural(damage, 'единицу', 'единицы', 'единиц')} урона и восстанавливает Паладину ${heal} ${plural(heal, 'единицу', 'единицы', 'единиц')} здоровья.`;
         }
       },
       cleanse: {
@@ -184,17 +209,17 @@ const LANGUAGE = {
       lightningStrike: {
         name: "Удар молнии",
         desc: definition => {
-          const primary = definition.amounts[0];
-          const secondary = definition.amounts[1];
-          return `Наносит ${primary} ${plural(primary, 'урон', 'урона', 'уронов')} одному врагу и ${secondary} ${plural(secondary, 'урон', 'урона', 'уронов')} другому.`;
+          const primary = scaledAmount(definition.amounts[0], definition);
+          const secondary = scaledAmount(definition.amounts[1], definition);
+          return `Наносит ${primary} ${plural(primary, 'единицу', 'единицы', 'единиц')} урона одному врагу и ${secondary} ${plural(secondary, 'единицу', 'единицы', 'единиц')} урона другому.`;
         }
       },
       blizzard: {
         name: "Метель",
         desc: definition => {
-          const base = definition.amounts[0];
-          const bonus = definition.amounts[1];
-          return `Наносит ${base} ${plural(base, 'урон', 'урона', 'уронов')} всем вражеским бойцам и ${bonus} ${plural(bonus, 'урон', 'урона', 'уронов')} дополнительно бойцу с наименьшим количеством очков здоровья.`;
+          const base = scaledAmount(definition.amounts[0], definition);
+          const bonus = scaledAmount(definition.amounts[1], definition);
+          return `Наносит ${base} ${plural(base, 'единицу', 'единицы', 'единиц')} урона всем вражеским бойцам и ${bonus} ${plural(bonus, 'единицу', 'единицы', 'единиц')} урона дополнительно бойцу с наименьшим количеством единиц здоровья.`;
         }
       },
       slow: {
@@ -242,7 +267,7 @@ const LANGUAGE = {
         defensiveStance: "Мне нужно прикрыться щитом!",
         // retaliation: "Я применю Возмездие!",
         sunder: name =>`У ${name} есть защита — Сокрушение сорвёт её и нанесёт 2 урона.`,
-        sunderPlain: name =>`Сокрушение — надёжные 2 урона по ${name}.`,
+        sunderPlain: name =>`Сокрушение — надёжный урон по ${name}.`,
       },
       // Archer
       archer: {
@@ -266,11 +291,12 @@ const LANGUAGE = {
         slow: unit => `${unit} слишком опасен — Замедли его!`,
         fireballStrip: name =>`У ${name} есть защитный эффект — Огненный шар сорвёт его и нанесёт 2 урона.`,
         fireballKill: name => `${name} на грани — Огненный шар добьёт его.`,
-        fireball: name => `Огненный шар — надёжные 2 урона по ${name}.`
+        fireball: name => `Огненный шар — пусть ${name} горит.`
       }
     },
     ui: {
       version: (version) => `Версия: ${version}`,
+      hpModifierLabel: "Множитель здоровья",
       horde: "Орда",
       alliance: "Альянс",
       turnModeLabel: (modeName) => `Режим: ${modeName}`,
@@ -331,6 +357,7 @@ const LANGUAGE = {
       passOpening: teamName => `Пас — пусть начнет ${teamName}`,
       modeAlternatingLabel: "По очереди",
       modeWholeTeamLabel: "Ход командой",
+      modeEliminationLabel: "Битва на смерть",
       rolling: "Кубик вращается…",
       result: value => `Результат: ${value}`,
       rollingFor: teamName => `Бросает ${teamName}`,
@@ -348,14 +375,14 @@ const LANGUAGE = {
       gameOver: "Игра окончена",
       turnLabel: teamName => `${teamName} — ход`,
       roundLabel: (round, unitName) => `Раунд ${round} · ${unitName}`,
-      unitHealth: (teamName, hp, maxHp) => `${teamName} · ${hp}/${maxHp} очков здоровья`,
+      unitHealth: (teamName, hp, maxHp) => `${teamName} · ${hp}/${maxHp} единиц здоровья`,
       deadUnit: "· повержен",
       hp: "очков здоровья"
     },
     prompts: {
       enemyAttack: "Выберите врага для атаки.",
       shieldBash: "Выберите врага. При его следующей обычной атаке бросок защиты будет пропущен.",
-      execute: threshold => `Выберите врага с ${threshold} ${plural(threshold, 'очком', 'очками', 'очками')} здоровья или меньше.`,
+      execute: definition => `Выберите врага ≤${Math.round(definition.percent * 100)}% здоровья или меньше.`,
       enemy: "Выберите врага.",
       ally: "Выберите союзника.",
       donor: "Выберите союзника-донора здоровья.",
@@ -363,7 +390,7 @@ const LANGUAGE = {
       intercept: "Выберите союзника, которого нужно защитить Перехватом.",
       silence: "Выберите врага, которого нужно обезмолвить.",
       primary: "Выберите основную цель.",
-      lightningSecondary: amount => `Выберите другого врага, который получит ${amount} ${plural(amount, 'урон', 'урона', 'уронов')}.`,
+      lightningSecondary: amount => `Выберите другого врага, который получит ${amount} ${plural(amount, 'единицу', 'единицы', 'единиц')}.`,
       blizzardSecondary: (current, total) => `Выберите дополнительную цель Метели (${current}/${total})`,
       skipOptional: " (или пропустите).",
       tapTarget: " Нажмите на подходящего бойца."
@@ -392,8 +419,8 @@ const LANGUAGE = {
       dodgeAttacker: "Уклонение: может защитить от ответного эффекта",
       invisible: "Невидимость: обычная атака промахнётся",
       stance: value => `Оборонительная стойка: поглощает до ${value} урона`,
-      retaliation: amount => `Возмездие: нанесёт ${amount} ${plural(amount, 'урон', 'урона', 'уронов')} в ответ при потере очков здоровья`,
-      runesDefender: amount => `Руны: нанесут ${amount} ${plural(amount, 'урон', 'урона', 'уронов')} в ответ при потере очков здоровья`,
+      retaliation: amount => `Возмездие: нанесёт ${amount} ${plural(amount, 'единицу', 'единицы', 'единиц')} в ответ при потере единиц здоровья`,
+      runesDefender: amount => `Руны: нанесут ${amount} ${plural(amount, 'единицу', 'единицы', 'единиц')} в ответ при потере единиц здоровья`,
       runesAttacker: amount => `Руны: могут сработать от ответного урона (${amount})`,
       slowAttacker: amount => `Замедление: Противник получает +${amount} к броску защиты`,
       haste: "Ускорение: после этой атаки будет дополнительная атака",
@@ -415,10 +442,11 @@ const LANGUAGE = {
       slow: "Замедление",
       bash: "Отмена защиты",
       healBlocked: "Лечение заблокировано",
-      burn: amount => `${amount} ${plural(amount, 'урон', 'урона', 'уронов')} при использовании способности`,
+      burn: amount => `${amount} ${plural(amount, 'единицу', 'единицы', 'единиц')} при использовании способности`,
       weakness: amount => `Снижение атаки −${amount}`,
     },
     logs: {
+      eliminationWin: teamName => `Команда «${teamName}» побеждает!.`,
       newGame: "Новая игра. Определяем первого игрока броском D6.",
       firstTurn: teamName => `По результатам броска первой ходит команда «${teamName}».`,
       respawn: name => `${name} возрождается с полным здоровьем.`,
@@ -430,9 +458,9 @@ const LANGUAGE = {
       invisibleMiss: name => `${name} невидим: обычная атака промахивается.`,
       shieldAbsorb: amount => `Глухая оборона поглощает ${amount}.`,
       armorAbsorb: amount => `Нечестивая броня поглощает ${amount}.`,
-      hitDamage: (source, amount, target, hp, maxHp) => `${source} наносит ${amount} ${plural(amount, 'урон', 'урона', 'уронов')} бойцу ${target} (${hp}/${maxHp} очков здоровья).`,
-      damage: (amount, target, hp, maxHp) => `${target} получает ${amount} ${plural(amount, 'урон', 'урона', 'уронов')} (${hp}/${maxHp} очков здоровья).`,
-      retaliationDamage: (name, amount) => `Возмездие наносит ${amount} ${plural(amount, 'урон', 'урона', 'уронов')} бойцу ${name}.`,
+      hitDamage: (source, amount, target, hp, maxHp) => `${source} наносит ${amount} ${plural(amount, 'единицу', 'единицы', 'единиц')} бойцу ${target} (${hp}/${maxHp} единиц здоровья).`,
+      damage: (amount, target, hp, maxHp) => `${target} получает ${amount} ${plural(amount, 'единицу', 'единицы', 'единиц')} (${hp}/${maxHp} единиц здоровья).`,
+      retaliationDamage: (name, amount) => `Возмездие наносит ${amount} ${plural(amount, 'единицу', 'единицы', 'единиц')} бойцу ${name}.`,
       sunderStrip: (targetName, effectName) => `Сокрушение снимает с ${targetName}: ${effectName}.`,
       runes: name => `Руны срабатывают против ${name}.`,
       defensiveStance: (name, amount) => `${name} получает ${amount} ${plural(amount, 'единицу', 'единицы', 'единиц')} Оборонительной стойки.`,
@@ -446,7 +474,7 @@ const LANGUAGE = {
       shieldWall: (name, amount) => `${name} получает ${amount} ${plural(amount, 'единицу', 'единицы', 'единиц')} поглощения от Глухой обороны.`,
       shieldBash: name => `${name} получает эффект Удара щитом.`,
       execute: (caster, target) => `${caster} применяет Казнь к бойцу ${target}!`,
-      regeneration: (name, amount) => `${name} восстанавливает ${amount} ${plural(amount, 'очко', 'очка', 'очков')} здоровья.`,
+      regeneration: (name, amount) => `${name} восстанавливает ${amount} ${plural(amount, 'единицу', 'единицы', 'единиц')} здоровья.`,
       mortalPenalty: name => `Следующее восстановление здоровья бойца ${name} будет полностью заблокировано.`,
       healingBlocked: (name, source) => `Эффект «${source}» не восстанавливает здоровье бойцу ${name}: лечение поглощено Смертельным броском.`,
       firebomb: name => `${name} получает эффект «Зажигательная бомба».`,
@@ -457,9 +485,9 @@ const LANGUAGE = {
       runesReady: name => `${name} получает эффект «Руны».`,
       hasteReady: name => `${name} получает эффект «Ускорение».`,
       armorReady: (name, amount) => `${name} получает ${amount} ${plural(amount, 'единицу', 'единицы', 'единиц')} Нечестивой брони.`,
-      lifeDrain: (caster, target, drained, healed) => `${caster} похищает ${drained} ${plural(drained, 'очко', 'очка', 'очков')} здоровья у ${target} и восстанавливает ${healed} ${plural(healed, 'очко', 'очка', 'очков')} здоровья.`,
-      lifeDrainNoHeal: (caster, target, drained) => `${caster} похищает ${drained} ${plural(drained, 'очко', 'очка', 'очков')} здоровья у ${target}. ${caster} не требует лечения.`,
-      darkPact: (amount, donor, recipient) => `Тёмный союз: ${amount} ${plural(amount, 'очко', 'очка', 'очков')} здоровья перенесено от ${donor} к ${recipient}.`,
+      lifeDrain: (caster, target, drained, healed) => `${caster} похищает ${drained} ${plural(drained, 'единицу', 'единицы', 'единиц')} здоровья у ${target} и восстанавливает ${healed} ${plural(healed, 'единицу', 'единицы', 'единиц')} здоровья.`,
+      lifeDrainNoHeal: (caster, target, drained) => `${caster} похищает ${drained} ${plural(drained, 'единицу', 'единицы', 'единиц')} здоровья у ${target}. ${caster} не требует лечения.`,
+      darkPact: (amount, donor, recipient) => `Тёмный союз: ${amount} ${plural(amount, 'единицу', 'единицы', 'единиц')} здоровья перенесено от ${donor} к ${recipient}.`,
       darkPactNoTransfer: recipient => `Тёмный союз: ${recipient} не требует лечения.`,
       noHealingRequired: name => `${name} не требует лечения.`,
       curseOfWeakness: (casterName, targetName, amount) => `${casterName} накладывает «Проклятие слабости» на ${targetName} (−${amount} к атаке).`,
@@ -473,8 +501,8 @@ const LANGUAGE = {
       interceptReady: name => `${name} защищён Перехватом.`,
       retaliationReady: name => `${name} активирует Возмездие.`,
       silenced: name => `${name} будет обезмолвен на следующем ходу.`,
-      healing: (caster, amount, target) => `${caster} восстанавливает ${amount} ${plural(amount, 'очко', 'очка', 'очков')} здоровья бойцу ${target}.`,
-      holyShockHeal: (name, amount) => `${name} восстанавливает ${amount} ${plural(amount, 'очко', 'очка', 'очков')} здоровья.`,
+      healing: (caster, amount, target) => `${caster} восстанавливает ${amount} ${plural(amount, 'единицу', 'единицы', 'единиц')} здоровья бойцу ${target}.`,
+      holyShockHeal: (name, amount) => `${name} восстанавливает ${amount} ${plural(amount, 'единицу', 'единицы', 'единиц')} здоровья.`,
       holyShockFail: "Шок небес: лечение невозможно, урон поглощен.",
       invisibility: name => `${name} становится невидимым для обычных атак.`,
       abilityMissing: name => `Для способности «${name}» не найден обработчик.`,
@@ -488,31 +516,25 @@ const LANGUAGE = {
       start: "Начать",
       rulesTitle: "Правила",
       rulesBody: () => {
-        const getAbility = (teamId, abilityId) => {
-          const unit = GAME_DATA.teams[teamId].units.find(u =>
-            u.abilities.some(a => a.id === abilityId)
-          );
-          return unit.abilities.find(a => a.id === abilityId);
-        };
 
-        const sw = getAbility("horde", "shieldWall");
-        const ex = getAbility("horde", "execute");
-        const reg = getAbility("horde", "regeneration");
-        const fb = getAbility("horde", "firebomb");
-        const bl = getAbility("horde", "bloodlust");
-        const ru = getAbility("horde", "runes");
-        const ua = getAbility("horde", "unholyArmor");
-        const ld = getAbility("horde", "lifeDrain");
-        const dp = getAbility("horde", "darkPact");
-        const dd = getAbility("horde", "deathAndDecay");
-        const rt = getAbility("alliance", "retaliation");
-        const as = getAbility("alliance", "aimedShot");
-        const ez = getAbility("alliance", "exorcism");
-        const hl = getAbility("alliance", "heal");
-        const hs = getAbility("alliance", "holyShock");
-        const ls = getAbility("alliance", "lightningStrike");
-        const bz = getAbility("alliance", "blizzard");
-        const sl = getAbility("alliance", "slow");
+        const sw = getAbility("grunt", "shieldWall");
+        const ex = getAbility("grunt", "execute");
+        const reg = getAbility("troll", "regeneration");
+        const fb = getAbility("troll", "firebomb");
+        const bl = getAbility("ogre", "bloodlust");
+        const ru = getAbility("ogre", "runes");
+        const ua = getAbility("dk", "unholyArmor");
+        const ld = getAbility("dk", "lifeDrain");
+        const dp = getAbility("dk", "darkPact");
+        const dd = getAbility("dk", "deathAndDecay");
+        const sd = getAbility("footman", "sunder");
+        const as = getAbility("archer", "aimedShot");
+        const ez = getAbility("paladin", "exorcism");
+        const hl = getAbility("paladin", "heal");
+        const hs = getAbility("paladin", "holyShock");
+        const ls = getAbility("mage", "lightningStrike");
+        const bz = getAbility("mage", "blizzard");
+        const sl = getAbility("mage", "slow");
 
         return [
           "Счётчик убийств не имеет ограничения.",
@@ -531,28 +553,28 @@ const LANGUAGE = {
           "",
           `Глухая оборона поглощает до ${sw.amount} урона, не суммируется и исчезает в начале следующей активации бойца или после полного поглощения.`,
           "Удар щитом отменяет бросок защиты цели на её следующей обычной атаке.",
-          `Казнь уничтожает цель с не более чем ${ex.amount} ${plural(ex.amount, 'очком', 'очками', 'очками')} здоровья; урон не поглощается.`,
-          `Регенерация восстанавливает ${reg.amount} ${plural(reg.amount, 'очко', 'очка', 'очков')} здоровья.`,
+          `Казнь уничтожает цель с не более чем 20% ${plural(ex.amount, 'единицей', 'единицами', 'единицами')} здоровья; урон не поглощается.`,
+          `Регенерация восстанавливает ${reg.amount} ${plural(reg.amount, 'единицу', 'единицы', 'единиц')} здоровья.`,
           "Смертельный бросок блокирует следующее восстановление здоровья любого типа (не суммируется).",
-          `Зажигательная бомба наносит ${fb.amounts[0]} ${plural(fb.amounts[0], 'урон', 'урона', 'уронов')} немедленно и ${fb.amounts[1]} ${plural(fb.amounts[1], 'урон', 'урона', 'уронов')}, если цель применяет способность.`,
-          `Жажда крови даёт +${bl.amount} ${plural(bl.amount, 'урон', 'урона', 'уронов')} следующей обычной атаке усиленного бойца.`,
-          `Руны наносят ${ru.amount} ${plural(ru.amount, 'урон', 'урона', 'уронов')} первому врагу, ранившему выбранного союзника (один раз).`,
+          `Зажигательная бомба наносит ${fb.amounts[0]} ${plural(fb.amounts[0], 'единицу', 'единицы', 'единиц')} немедленно и ${fb.amounts[1]} ${plural(fb.amounts[1], 'единицу', 'единицы', 'единиц')}, если цель применяет способность.`,
+          `Жажда крови даёт +${bl.amount} ${plural(bl.amount, 'единицу', 'единицы', 'единиц')} следующей обычной атаке усиленного бойца.`,
+          `Руны наносят ${ru.amount} ${plural(ru.amount, 'единицу', 'единицы', 'единиц')} первому врагу, ранившему выбранного союзника (один раз).`,
           "Ускорение даёт одну дополнительную обычную атаку в следующий ход усиленного бойца.",
-          `Нечестивая броня поглощает ${ua.amount} ${plural(ua.amount, 'урон', 'урона', 'уронов')} от атак и способностей до следующего хода бойца.`,
-          `Вытягивание жизни переносит до ${ld.amount} очков здоровья от врага (не снижая его здоровье ниже 1); урон не поглощается.`,
-          `Тёмный союз переносит до ${dp.amount} очков здоровья между союзниками; у донора должно остаться минимум 1 очко здоровья.`,
-          `Смерть и разложение наносит ${dd.amounts[0]} ${plural(dd.amounts[0], 'урон', 'урона', 'уронов')} всем вражеским бойцам и ${dd.amounts[1]} ${plural(dd.amounts[1], 'урон', 'урона', 'уронов')} дополнительно самому раненому из них.`,
+          `Нечестивая броня поглощает ${ua.amount} ${plural(ua.amount, 'единицу', 'единицы', 'единиц')} от атак и способностей до следующего хода бойца.`,
+          `Вытягивание жизни переносит до ${ld.amount} единиц здоровья от врага (не снижая его здоровье ниже 1); урон не поглощается.`,
+          `Тёмный союз переносит до ${dp.amount} единиц здоровья между союзниками; у донора должно остаться минимум 1 единица здоровья.`,
+          `Смерть и разложение наносит ${dd.amounts[0]} ${plural(dd.amounts[0], 'единицу', 'единицы', 'единиц')} всем вражеским бойцам и ${dd.amounts[1]} ${plural(dd.amounts[1], 'единицу', 'единицы', 'единиц')} дополнительно самому раненому из них.`,
           "Перехват перенаправляет следующую обычную атаку по союзнику на Пехотинца.",
-          `Возмездие наносит ${rt.amount} ${plural(rt.amount, 'урон', 'урона', 'уронов')} врагу, атаковавшему Пехотинца, один раз до следующего хода Пехотинца.`,
-          `Прицельный выстрел наносит ${as.amounts[0]} ${plural(as.amounts[0], 'урон', 'урона', 'уронов')}, и ${as.amounts[1]} ${plural(as.amounts[1], 'урон', 'урона', 'уронов')}, если у цели меньше половины здоровья.`,
+          `Сокрушение наносит ${sd.amount} ${plural(sd.amount, 'единицу', 'единицы', 'единиц')} врагу и снимает один положительный эффект с цели.`,
+          `Прицельный выстрел наносит ${as.amounts[0]} ${plural(as.amounts[0], 'единицу', 'единицы', 'единиц')}, и ${as.amounts[1]} ${plural(as.amounts[1], 'единицу', 'единицы', 'единиц')}, если у цели меньше половины здоровья.`,
           "Глушащий выстрел не позволяет цели использовать способности во время её следующего хода.",
           "Уклонение позволяет избежать следующей атаки или вредного эффекта.",
-          `Экзорцизм наносит ${ez.amount} ${plural(ez.amount, 'урон', 'урона', 'уронов')} и игнорирует эффекты брони и защиты.`,
-          `Исцеление восстанавливает союзнику до ${hl.amount} очков здоровья.`,
-          `Шок небес наносит ${hs.amounts[0]} ${plural(hs.amounts[0], 'урон', 'урона', 'уронов')} и восстанавливает Паладину ${hs.amounts[1]} ${plural(hs.amounts[1], 'очко', 'очка', 'очков')} здоровья.`,
+          `Экзорцизм наносит ${ez.amount} ${plural(ez.amount, 'единицу', 'единицы', 'единиц')} и игнорирует эффекты брони и защиты.`,
+          `Исцеление восстанавливает союзнику до ${hl.amount} единиц здоровья.`,
+          `Шок небес наносит ${hs.amounts[0]} ${plural(hs.amounts[0], 'единицу', 'единицы', 'единиц')} и восстанавливает Паладину ${hs.amounts[1]} ${plural(hs.amounts[1], 'единицу', 'единицы', 'единиц')} здоровья.`,
           "Невидимость: по Магу нельзя попасть обычной атакой до его следующего хода (способности действуют).",
-          `Удар молнии наносит ${ls.amounts[0]} ${plural(ls.amounts[0], 'урон', 'урона', 'уронов')} одному врагу и ${ls.amounts[1]} ${plural(ls.amounts[1], 'урон', 'урона', 'уронов')} другому.`,
-          `Метель наносит ${bz.amounts[0]} ${plural(bz.amounts[0], 'урон', 'урона', 'уронов')} всем вражеским бойцам и ${bz.amounts[1]} ${plural(bz.amounts[1], 'урон', 'урона', 'уронов')} дополнительно самому здоровому из них.`,
+          `Удар молнии наносит ${ls.amounts[0]} ${plural(ls.amounts[0], 'единицу', 'единицы', 'единиц')} одному врагу и ${ls.amounts[1]} ${plural(ls.amounts[1], 'единицу', 'единицы', 'единиц')} другому.`,
+          `Метель наносит ${bz.amounts[0]} ${plural(bz.amounts[0], 'единицу', 'единицы', 'единиц')} всем вражеским бойцам и ${bz.amounts[1]} ${plural(bz.amounts[1], 'единицу', 'единицы', 'единиц')} дополнительно самому здоровому из них.`,
           `Замедление: атаки замедленного врага получают +${sl.amount} к броску защиты цели.`,
           "Поверженные бойцы возрождаются с полным здоровьем, когда наступает их следующий ход."
         ].join("\n");

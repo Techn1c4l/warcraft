@@ -2,12 +2,16 @@
 // 1. Runtime state and shared game helpers
 // -----------------------------------------------------------------------------
 
+const maxHPModifier = 5.0;
+
 const version = "1.0.0";
 const $ = id => document.getElementById(id);
 const U = {};
 const order = ["horde", "alliance"];
 let openingPass = false;
 let turn = 0;
+let currentTeam = "horde";
+let phaseRemaining = 0;  
 let round = 1;
 let score = { horde: 0, alliance: 0 };
 let selected = "";
@@ -20,6 +24,7 @@ let diceRollState = null;
 let openingRollState = null;
 let firstTeam = "horde";
 let turnMode = "alternating";
+let hpModifier = 1.0;
 let matchStarted = true;
 let logs = [];
 let over = false;
@@ -41,37 +46,111 @@ function whenAnimationsDone(callback) {
   Promise.all(animations.map(a => a.finished.catch(() => {}))).then(callback);
 }
 
-// Teams alternate activations. Each team chooses one unit that has not acted this round.
-const team = () => {
-  if (turnMode === "wholeTeam") {
-    return Math.floor(turn / 4) % 2 === 0 ? firstTeam : enemy(firstTeam);
-  }
-  return turn % 2 === 0 ? firstTeam : enemy(firstTeam);
-};
-function isDualAbilityMode() {
-  return turnMode === "wholeTeam";
+function isAnyDialogOpen() {
+  return $("diceDialog").classList.contains("open")
+    || $("openingDiceDialog").classList.contains("open")
+    || $("logDialog").classList.contains("open")
+    || $("modal").style.display === "flex";
 }
+
+// Teams alternate activations. Each team chooses one unit that has not acted this round.
+const team = () => currentTeam;
+
+// Units that can be activated this round: alive, or dead-but-respawnable.
+function activatableUnits(teamId) {
+  return roster(teamId).filter(unit => unit && (alive(unit) || canRespawn(unit)));
+}
+
+// How many activations a whole-team-like phase grants this team.
+// Alternating mode is always 1.
+function phaseSize(teamId) {
+  if (!isWholeTeamLike()) return 1;
+  return activatableUnits(teamId).length;
+}
+
+// True when every activatable unit of every team has activated this round.
+function roundComplete() {
+  return order.every(teamId =>
+    activatableUnits(teamId).every(unit => activatedThisRound[teamId].includes(unit.id))
+  );
+}
+
+// Start a team's phase. Sets currentTeam and the remaining activation count.
+function beginTeamPhase(teamId) {
+  currentTeam = teamId;
+  phaseRemaining = phaseSize(teamId);
+}
+
+function isWholeTeamLike() {
+  return turnMode === "wholeTeam" || turnMode === "elimination";
+}
+
+function isDualAbilityMode() {
+  return turnMode === "wholeTeam" || turnMode === "elimination";
+}
+
+function isEliminationMode() {
+  return turnMode === "elimination";
+}
+
+function canRespawn(unit) {
+  if (!unit) return false;
+  if (!isEliminationMode()) return true;
+  return false;
+}
+
+function clampHpModifier(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 1.0;
+  return Math.max(1.0, Math.min(maxHPModifier, Math.round(n * 10) / 10));
+}
+
+function applyHpModifier(value) {
+  hpModifier = clampHpModifier(value);
+  const input = $("hpModifier");
+  if (input) input.value = hpModifier.toFixed(1);
+}
+
+function abilityScaleFactor() {
+  return 1 + (hpModifier - 1) * 0.5;
+}
+
+// Scale an ability amount by the HP modifier.
+//   amount     — the base value to scale (from definition.amount / amounts[i])
+//   definition — optional; reads a per-ability scale if present (default 0.5 pace)
+function scaledAmount(amount, definition) {
+  const base = typeof amount === 'number' ? amount : 0;
+  const scale = definition && typeof definition.scale === 'number' ? definition.scale : 1.5;
+  const factor = Math.pow(scale, hpModifier - 1);
+  return Math.ceil(base * factor);
+}
+
+function scaledAmounts(definition, field = 'amounts') {
+  const arr = definition && Array.isArray(definition[field]) ? definition[field] : [];
+  const factor = 1 + (hpModifier - 1) * 0.5;
+  return arr.map(n => Math.ceil((typeof n === 'number' ? n : 0) * factor));
+}
+
 const enemy = teamId => teamId === "horde" ? "alliance" : "horde";
 const roster = teamId => GAME_DATA.teams[teamId].units.map(definition => U[definition.id]);
 const availableUnits = teamId => {
-const notYet = unit => !activatedThisRound[teamId].includes(unit.id);
+  const notYet = unit => !activatedThisRound[teamId].includes(unit.id);
+  const selectable = unit => alive(unit) || canRespawn(unit);
 
-  // Once the order is locked (after round 1), return the units in the
-  // locked order — the player can't reorder them.
-  if (lockedOrder[teamId]) {
+  if (!isWholeTeamLike() && lockedOrder[teamId]) {
     return lockedOrder[teamId]
       .map(id => U[id])
-      .filter(unit => unit && notYet(unit));
+      .filter(unit => unit && notYet(unit) && selectable(unit));
   }
 
-  return roster(teamId).filter(notYet);
+  return roster(teamId).filter(notYet).filter(selectable);
 };
 const active = () => {
   const chosen = U[selected];
   if (chosen && chosen.team === team()) return chosen;
   return availableUnits(team())[0] || null;
 };
-const alive = unit => unit.hp > 0;
+const alive = unit => !!unit && unit.hp > 0;
 const isAdviceOn = () => $("adviceToggle") ? $("adviceToggle").checked : false;
 const isSoundOn = () => $("soundToggle") ? $("soundToggle").checked : false;
 
@@ -107,11 +186,13 @@ const SAVED_UNIT_FIELDS = [
 function initializeUnits() {
   for (const teamId of order) {
     for (const definition of GAME_DATA.teams[teamId].units) {
+      const maxHp = Math.round(definition.hp * hpModifier);
       U[definition.id] = {
         ...definition,
         team: teamId,
         effects: [],
-        maxHp: definition.hp,
+        maxHp,
+        hp: maxHp,
         medals: { kills: 0, help: 0 },
         usedA: false,
         usedB: false,
@@ -151,6 +232,8 @@ function createSaveSnapshot() {
     version: SAVE_VERSION,
     savedAt: Date.now(),
     turn,
+    currentTeam,
+    phaseRemaining,
     round,
     score: { horde: score.horde, alliance: score.alliance },
     selected,
@@ -166,6 +249,7 @@ function createSaveSnapshot() {
     over,
     firstTeam,
     turnMode,
+    hpModifier,
     matchStarted,
     openingRollState: openingRollState
       ? {
@@ -228,6 +312,8 @@ function restoreGame() {
     saved = JSON.parse(raw);
     if (!saved || ![1, 2, 3, SAVE_VERSION].includes(saved.version) || !saved.units) return false;
 
+    hpModifier = clampHpModifier(saved.hpModifier !== undefined ? saved.hpModifier : 1.0);
+
     initializeUnits();
 
     for (const [id, unit] of Object.entries(U)) {
@@ -274,7 +360,16 @@ function restoreGame() {
     };
     over = saved.over === true;
     firstTeam = saved.firstTeam === "alliance" ? "alliance" : "horde";
-    turnMode = saved.turnMode === "wholeTeam" ? "wholeTeam" : "alternating";
+    turnMode = saved.turnMode === "wholeTeam" ? "wholeTeam" : saved.turnMode === "elimination" ? "elimination" : "alternating";
+    const savedTeam = (typeof saved.selected === "string" && U[saved.selected])
+        ? U[saved.selected].team
+        : "horde";
+      currentTeam = saved.currentTeam === "alliance" ? "alliance"
+        : saved.currentTeam === "horde" ? "horde"
+        : savedTeam;
+      phaseRemaining = Number.isInteger(saved.phaseRemaining) && saved.phaseRemaining >= 0
+        ? saved.phaseRemaining
+        : phaseSize(currentTeam);
 
     if (saved.version >= 3 && saved.activatedThisRound) {
       activatedThisRound = {
@@ -313,6 +408,11 @@ function restoreGame() {
         alliance: validOrder(saved.lockedOrder.alliance)
       };
     } else {
+      lockedOrder = { horde: null, alliance: null };
+    }
+
+    if (turnMode === "wholeTeam")
+    {
       lockedOrder = { horde: null, alliance: null };
     }
 
@@ -511,10 +611,10 @@ function playHordeScoreSound()
 // -----------------------------------------------------------------------------
 
 function reset() {
-  initializeUnits();
-  
   openingPass = false;
   turn = 0;
+  currentTeam = "horde";
+  phaseRemaining = 0;
   round = 1;
   score = { horde: 0, alliance: 0 };
   selected = "";
@@ -550,9 +650,10 @@ function prepareUnitActivation(unit)
 {
   if (!unit) return false;
 
-  // Respawn is processed when the selected unit commits to its activation.
   if (!alive(unit))
   {
+    if (!canRespawn(unit)) return false;
+
     unit.hp = unit.maxHp;
     unit._dead = false;
     clearAllStatuses(unit);
@@ -565,7 +666,6 @@ function prepareUnitActivation(unit)
   unit.usedOff = false;
   unit.usedDef = false;
 
-  // Let effects decide what expires at activation start.
   dispatchEffects(unit, 'onActivationStart', { unit: unit });
 
   return true;
@@ -594,44 +694,68 @@ function startTurn() {
   mode = "";
   pending = null;
 
-  const choices = availableUnits(team());
-  selected = choices.length ? choices[0].id : "";
-  render();
+  // Skip phases with nothing to activate (all units dead in elimination).
+  if (isWholeTeamLike() && phaseRemaining <= 0) {
+    next();
+    return;
+  }
 
-  // If the tablet mode rotates the board when the active team changes
-  // (horde-active / alliance-active body class), the layout transition
-  // may still be running when render() ran above. Re-render the advice
-  // after the transition settles.
-  // setTimeout(() => {
-  //   if (matchStarted) renderAdvice();
-  // }, 500);
+  const choices = availableUnits(team());
+  if (!choices.length) {
+    // Nothing activatable in the current phase — advance.
+    next();
+    return;
+  }
+
+  selected = choices[0].id;
+  render();
   whenAnimationsDone(() => renderAdvice());
+
+  if (typeof checkEliminationOver === 'function') checkEliminationOver();
+}
+
+function checkEliminationOver() {
+  if (!isEliminationMode() || over) return;
+  const hordeAlive = roster("horde").some(alive);
+  const allianceAlive = roster("alliance").some(alive);
+  if (hordeAlive && allianceAlive) return;
+  over = true;
+  const winner = hordeAlive ? "horde" : "alliance";
+  addLog(L.logs.eliminationWin(GAME_DATA.teams[winner].name));
+  render();
 }
 
 function advanceTurn() {
   turn++;
+  phaseRemaining--;
 
-  // Four activations per team complete one round.
-  if (turn % 8 === 0) {
-    // After round 1, lock the order used for subsequent rounds.
-    if (round === 1) {
+  // Still activations left in this phase.
+  if (phaseRemaining > 0) return;
+
+  const nextTeam = enemy(currentTeam);
+
+  // Round ends once both teams have activated all their activatable units.
+  if (roundComplete()) {
+    if (round === 1 && !isWholeTeamLike()) {
       lockedOrder.horde = [...activatedThisRound.horde];
       lockedOrder.alliance = [...activatedThisRound.alliance];
     }
     round++;
     activatedThisRound = { horde: [], alliance: [] };
   }
+
+  beginTeamPhase(nextTeam);
 }
 
 function next() {
   if (!matchStarted || over || diceRollState || openingRollState || mode === "target") return;
 
-  const actingTeam = team();
+  const actingTeam = currentTeam;
   const unit = active();
 
   if (!unit) {
+    phaseRemaining = availableUnits(currentTeam).length;   // re-sync to reality
     advanceTurn();
-
     activationLocked = false;
     activationPrepared = false;
     startTurn();
@@ -647,7 +771,6 @@ function next() {
     activationLocked = true;
   }
 
-  // Let effects decide what expires at activation end.
   dispatchEffects(unit, 'onActivationEnd', { unit: unit });
 
   if (!activatedThisRound[actingTeam].includes(unit.id)) {
@@ -731,6 +854,7 @@ function kill(killerTeam, victim, killer) {
 
   victim.hp = 0;
   victim._dead = true;
+  checkEliminationOver();
 
   clearEffects(victim);
 
@@ -823,14 +947,15 @@ function damage(target, amount, source)
 // 4. Target selection and click handling
 // -----------------------------------------------------------------------------
 
-function pick(prompt, validIds, onSelect, onSkip = null, abilityId = null) {
+function pick(prompt, validIds, onSelect, onSkip = null, abilityId = null, hint = null) {
   mode = "target";
   pending = {
     valid: validIds,
     fn: onSelect,
     onSkip,
     allowSkip: !!onSkip,
-    abilityId
+    abilityId,
+    hint
   };
 
   $("hint").textContent = prompt
@@ -841,13 +966,12 @@ function pick(prompt, validIds, onSelect, onSkip = null, abilityId = null) {
 
 function clickUnit(id) {
   if (!matchStarted || over || diceRollState || openingRollState) return;
-
+  if (!isWholeTeamLike() && lockedOrder[unit.team]) return;
   const unit = U[id];
   if (!unit) return;
 
   if (mode === "target") {
     if (!pending || !pending.valid.includes(id)) return;
-
     const onSelect = pending.fn;
     mode = "";
     pending = null;
@@ -860,9 +984,9 @@ function clickUnit(id) {
   if (unit.team !== team()) return;
   if (activatedThisRound[unit.team].includes(unit.id)) return;
 
-  // When the team's activation order is locked, the player can't switch
-  // units — the selection follows the locked sequence.
-  if (lockedOrder[unit.team]) return;
+  // Whole-team mode: the team picks its own order each phase.
+  // Alternating mode: the order is locked after round 1.
+  if (turnMode !== "wholeTeam" && lockedOrder[unit.team]) return;
 
   if (id !== selected) {
     selected = id;
@@ -970,6 +1094,8 @@ function setDiceResult(html) {
 }
 
 function openDiceDialog(attacker, target, skipDefense, attackBonus, defenseBonus = 0) {
+  dismissCurrentAdvice();
+
   diceRollState = {
     attackerId: attacker.id,
     targetId: target.id,
@@ -1105,6 +1231,45 @@ function previewDamage(target, amount, kind) {
   return { dealt: damage, absorbed: amount - damage, cancelled: false };
 }
 
+function previewAbilityEffect(target, abilityId, caster, hint) {
+  const def = caster && caster.abilities.find(a => a.id === abilityId);
+  if (!def) return null;
+
+  const hasHint = hint && typeof hint.amount === 'number';
+  const rawAmount = hasHint
+    ? hint.amount
+    : (typeof def.amount === 'number'
+      ? def.amount
+      : (Array.isArray(def.amounts) ? def.amounts[0] : null));
+
+  if (rawAmount === null) return null;
+
+  // The hint is already scaled (the handler passes scaledAmount). The
+  // fallback (def.amount / amounts[0]) is raw — scale it here.
+  const amount = hasHint ? rawAmount : scaledAmount(rawAmount, def);
+
+  const kind = hint && hint.kind ? hint.kind : null;
+
+  if (kind === 'heal' || def.type === 'heal' || def.type === 'regen') {
+    const healed = Math.max(0, Math.min(amount, target.maxHp - target.hp));
+    return { kind: 'heal', healed, after: target.hp + healed };
+  }
+
+  if (kind === 'damage' || kind === null) {
+    const bypass = def.bypassShield === true;
+    const dealt = bypass
+      ? Math.min(target.hp, amount)
+      : (previewDamage(target, amount, 'ability').dealt || 0);
+
+    if (dealt > 0) {
+      return { kind: 'damage', dealt, after: Math.max(0, target.hp - dealt) };
+    }
+    return { kind: 'tag', label: L.ui.previewNoEffect || '—' };
+  }
+
+  return { kind: 'tag', label: L.ui.previewEffect || 'Эффект' };
+}
+
 // Refresh the dice dialog after each player's roll.
 function renderDiceDialog() {
   if (openingRollState) {
@@ -1197,15 +1362,19 @@ function renderDiceDialog() {
   $("diceResolveButton").textContent = L.ui.applyResult;
   $("cancelDiceDialogButton").textContent = L.ui.cancelAttack;
 
-  if (!state.attackRolled) {
+    if (!state.attackRolled) {
     $("diceStatus").textContent = L.ui.waitingAttack(GAME_DATA.teams[attacker.team].name);
   } else if (!state.defenseRolled) {
     $("diceStatus").textContent = L.ui.waitingDefense(GAME_DATA.teams[defender.team].name);
-    $("cancelDiceDialogButton").disabled = true;
   } else {
     $("diceStatus").textContent = L.ui.bothRolled;
-    $("cancelDiceDialogButton").disabled = true;
   }
+
+  // Cancel is only allowed before anyone has rolled a die.
+  const anyRollStarted = state.attackRolled || state.defenseRolled
+    || state.attackAnimating || state.defenseAnimating;
+
+  $("cancelDiceDialogButton").disabled = anyRollStarted;
 
   if (bothComplete) {
     const attackDamage = GAME_DATA.settings.attack[state.attackRoll];
@@ -1296,12 +1465,14 @@ function resolveDiceAttack() {
 
 
 function setTurnMode(mode) {
-  turnMode = mode === "wholeTeam" ? "wholeTeam" : "alternating";
+  turnMode = mode === "wholeTeam" ? "wholeTeam" : mode === "elimination" ? "elimination" : "alternating";
 
   const alt = $("modeAlternating");
   const whole = $("modeWholeTeam");
+  const elim = $("modeElimination");
   if (alt) alt.classList.toggle("active", turnMode === "alternating");
   if (whole) whole.classList.toggle("active", turnMode === "wholeTeam");
+  if (elim) elim.classList.toggle("active", turnMode === "elimination");
 
   renderTurnModeLabel();
 }
@@ -1312,14 +1483,10 @@ function setOpeningDiceResult(html) {
 
 function openOpeningDiceDialog() {
   if (!openingRollState) {
-    openingRollState = {
-      hordeRoll: null,
-      allianceRoll: null,
-      hordeAnimating: false,
-      allianceAnimating: false
-    };
+    openingRollState = { hordeRoll: null, allianceRoll: null, hordeAnimating: false, allianceAnimating: false };
   }
-  setTurnMode(turnMode);   // sync button highlights to current value
+  applyHpModifier(hpModifier);
+  setTurnMode(turnMode);
   $("openingDiceDialog").classList.add("open");
   renderOpeningDiceDialog();
 }
@@ -1373,7 +1540,7 @@ function renderOpeningDiceDialog() {
       : L.ui.applyResult;
 
   $("openingDicePassButton").disabled = !bothComplete || tied;
-  $("openingDicePassButton").textContent = bothComplete && !tied ? L.ui.passOpening(state.hordeRoll > state.allianceRoll ? L.ui.alliance : L.ui.horde) : L.ui.passPending;
+  $("openingDicePassButton").textContent = bothComplete && !tied ? L.ui.passOpening(state.hordeRoll > state.allianceRoll ? L.teams.alliance : L.teams.horde) : L.ui.passPending;
 
   if (tied) {
     $("openingDiceStatus").textContent = L.ui.openingTie;
@@ -1438,11 +1605,15 @@ function resolveOpeningRoll(pass) {
     return;
   }
 
+  hpModifier = clampHpModifier($("hpModifier") ? $("hpModifier").value : hpModifier);
+  initializeUnits();
+
   const winner = hordeRoll > allianceRoll ? "horde" : "alliance";
   firstTeam = pass === true
     ? (winner === "horde" ? "alliance" : "horde")
     : winner;
 
+  beginTeamPhase(firstTeam);
   matchStarted = true;
   openingRollState = null;
   $("openingDiceDialog").classList.remove("open");
@@ -1457,6 +1628,14 @@ function cancelPendingAction() {
 
   mode = "";
   pending = null;
+
+  // If the unit hasn't committed any action yet, release the activation lock.
+  const unit = active();
+  if (unit && activationLocked && !unit.usedA && !unit.usedB && !unit.usedOff && !unit.usedDef) {
+    activationLocked = false;
+    activationPrepared = false;
+  }
+
   render();
   return true;
 }
@@ -1501,9 +1680,11 @@ function ability(id) {
     playAbilitySound(definition);
   };
 
-  const selectTarget = (prompt, targets, onSelect, onSkip = null, allowEmpty = false) => {
-    if (!targets.length) {
-      if (allowEmpty) {
+  const selectTarget = (prompt, targets, onSelect, onSkip = null, allowEmpty = false, hint = null) => {
+    if (!targets.length)
+    {
+      if (allowEmpty)
+      {
         addLog(L.logs.noValidTargets);
         mode = "";
         pending = null;
@@ -1514,7 +1695,7 @@ function ability(id) {
       finish();
       return;
     }
-    pick(prompt, targets.map(u => u.id), onSelect, onSkip, id);
+    pick(prompt, targets.map(u => u.id), onSelect, onSkip, id, hint);
   };
 
   handler({ caster, definition, allies, enemies, finish, selectTarget });
@@ -1555,21 +1736,23 @@ function getHPBarClass(value) {
   }
 }
 
-function renderStatusEffects(unit, unavailable)
+function renderStatusEffects(unit)
 {
   const chips = collectEffectRenders(unit);
-
-  // if (unavailable)
-  // {
-  //   chips.push({ icon: null, label: L.ui.unitUsedThisRound });
-  // }
 
   return chips.map(chip =>
   {
     const icon = chip.icon
       ? `<img class="status-icon" src="${path('abilities', chip.icon)}" alt="" onerror="this.style.display='none'">`
       : `<span class="status-icon">✓</span>`;
-    return `<span class="status-effect" title="${escapeHtml(chip.label)}">${icon}<span>${escapeHtml(chip.label)}</span></span>`;
+
+    const kindClass = chip.kind === 'negative'
+      ? 'status-effect-negative'
+      : chip.kind === 'positive'
+        ? 'status-effect-positive'
+        : '';
+
+    return `<span class="status-effect ${kindClass}" title="${escapeHtml(chip.label)}">${icon}<span>${escapeHtml(chip.label)}</span></span>`;
   }).join('');
 }
 
@@ -1592,10 +1775,11 @@ function renderAdvice() {
     bubble.classList.remove("fading");
     if (adviceFadeTimer) { clearTimeout(adviceFadeTimer); adviceFadeTimer = null; }
   };
-
+  
   bubble.onclick = () => dismissAdvice();
-
+  
   if (!matchStarted || over) { hide(); return; }
+  if (isAnyDialogOpen()) { hide(); return; }
 
   const toggle = $("adviceToggle");
   if (toggle && !toggle.checked) { hide(); return; }
@@ -1693,6 +1877,19 @@ function dismissAdvice(unitId, text) {
   adviceFadeTimer = null;
 }
 
+function dismissCurrentAdvice() {
+  if (!matchStarted) return;
+  if (!U || Object.keys(U).length === 0) return;
+
+  const unit = active();
+  if (!unit) return;
+
+  const text = getAdvice(unit);
+  if (!text) return;
+
+  dismissAdvice(unit.id, text);
+}
+
 function trackAdviceUntilStable(maxMs = 2000) {
   const start = performance.now();
   let lastKey = null;
@@ -1728,7 +1925,9 @@ function renderTurnModeLabel() {
   if (!el) return;
   const name = turnMode === "wholeTeam"
     ? L.ui.modeWholeTeamLabel
-    : L.ui.modeAlternatingLabel;
+    : turnMode === "elimination"
+      ? L.ui.modeEliminationLabel
+      : L.ui.modeAlternatingLabel;
   el.textContent = L.ui.turnModeLabel(name);
 }
 
@@ -1748,15 +1947,62 @@ function renderBoard() {
 
       // Turn order number — shown when the team's order is locked (after
       // round 1). Position is 1-based index in the locked order.
-      let orderPos = -1;
       if (lockedOrder[teamId]) {
         orderPos = lockedOrder[teamId].indexOf(unit.id);
       } else if (activatedThisRound[teamId].includes(unit.id)) {
         orderPos = activatedThisRound[teamId].indexOf(unit.id);
       }
-      const orderNumber = orderPos >= 0 ? orderPos + 1 : null;
+
+      let orderNumber = null;
+
+      if (!isWholeTeamLike())
+      {
+        let orderPos = -1;
+
+        if (lockedOrder[teamId]) {
+          orderPos = lockedOrder[teamId].indexOf(unit.id);
+        } else if (activatedThisRound[teamId].includes(unit.id)) {
+          orderPos = activatedThisRound[teamId].indexOf(unit.id);
+        }
+        
+        orderNumber = orderPos >= 0 ? orderPos + 1 : null;
+      }
 
       const tick = unavailable ? `<span class="acted-tick" title="${escapeHtml(L.ui.unitUsedThisRound)}">✓</span>` : "";
+      const previewing = mode === "target" && pending && pending.abilityId;
+      const caster = previewing ? active() : null;
+
+      // inside the unit map:
+      let pv = null;
+      if (previewing && pending.valid.includes(unit.id)) {
+        pv = previewAbilityEffect(unit, pending.abilityId, caster, pending.hint);
+      }
+
+      const hpPct = 100 * unit.hp / unit.maxHp;
+      let hpLabel = `${unit.hp}/${unit.maxHp} ${L.ui.hp}`;
+      let barHtml = `<div class="bar"><span class="unit-hp-${getHPBarClass(unit.hp / unit.maxHp)}" style="width:${hpPct}%"></span></div>`;
+
+      if (pv && pv.kind === 'damage' && pv.dealt > 0) {
+        const afterPct = 100 * pv.after / unit.maxHp;
+        hpLabel = `${unit.hp}/${unit.maxHp} → <span class="hp-preview">${pv.after}/${unit.maxHp}</span> ${L.ui.hp}`;
+        barHtml = `
+        <div class="bar bar-with-preview">
+          <span class="unit-hp-${getHPBarClass(pv.after / unit.maxHp)} bar-preview-fill" style="width:${afterPct}%"></span>
+          <span class="bar-lost-fill" style="left:${afterPct}%; width:${hpPct - afterPct}%"></span>
+        </div>`;
+      }
+      else if (pv && pv.kind === 'heal' && pv.healed > 0) {
+        const afterPct = 100 * pv.after / unit.maxHp;
+        hpLabel = `${unit.hp}/${unit.maxHp} → <span class="hp-preview">${pv.after}/${unit.maxHp}</span> ${L.ui.hp}`;
+        barHtml = `
+        <div class="bar bar-with-preview">
+          <span class="unit-hp-${getHPBarClass(unit.hp / unit.maxHp)} bar-actual-fill" style="width:${hpPct}%"></span>
+          <span class="bar-heal-fill" style="left:${hpPct}%; width:${afterPct - hpPct}%"></span>
+        </div>`;
+      }
+      else if (pv && pv.kind === 'tag') {
+        hpLabel = `${unit.hp}/${unit.maxHp} ${L.ui.hp} <span class="hp-preview-tag">${escapeHtml(pv.label)}</span>`;
+      }
 
       return `
         <div class="unit ${alive(unit) ? "" : "dead"} ${unavailable ? "unavailable" : ""}" data-id="${unit.id}">
@@ -1767,8 +2013,9 @@ function renderBoard() {
           <span class="medal kill-medals">☠️ ${unit.medals.kills}</span>
             <span class="medal help-medals">⭐ ${unit.medals.help}</span>
             ${orderNumber ? `</span> <span class="order-number">${orderNumber}</span>` : ""}
-          <div class="bar"><span class="unit-hp-${getHPBarClass(unit.hp / unit.maxHp)}" style="width:${100 * unit.hp / unit.maxHp}%"></span></div>
-          <span class="small">${unit.hp}/${unit.maxHp} ${L.ui.hp} ${alive(unit) ? "" : L.ui.deadUnit}</span>
+          <!--<div class="bar"><span class="unit-hp-${getHPBarClass(unit.hp / unit.maxHp)}" style="width:${100 * unit.hp / unit.maxHp}%"></span></div>
+          <span class="small">${unit.hp}/${unit.maxHp} ${L.ui.hp} ${alive(unit) ? "" : L.ui.deadUnit}</span>-->
+          ${barHtml} ${hpLabel}
           <div class="tags">${renderStatusEffects(unit)}</div>
         </div>
       `;
@@ -1801,11 +2048,7 @@ function renderBoard() {
 function render() {
   if (!matchStarted) return;
   const unit = active();
-  
-  if(!alive(unit))
-  {
-    prepareUnitActivation(unit);
-  }
+  const unitAlive = unit ? alive(unit) : false;
 
   document.body.classList.toggle("horde-active", team() === "horde");
   document.body.classList.toggle("alliance-active", team() === "alliance");
@@ -1841,8 +2084,7 @@ function render() {
 
   if (unit) {
     const attackUsed = activationLocked && unit.usedA;
-    // const abilityUsed = activationLocked && unit.usedB;
-    const actionUnitAlive = activationLocked ? alive(unit) : true;
+    const actionUnitAlive = activationLocked ? unitAlive : true;
 
     $("abilities").innerHTML = unit.abilities.map(definition => {
       const description = typeof definition.desc === 'function'
@@ -1922,6 +2164,7 @@ function render() {
 // -----------------------------------------------------------------------------
 
 function modal(title, body, buttons) {
+  dismissCurrentAdvice();
   $("mt").textContent = title;
   $("mb").textContent = body;
   $("mbuttons").innerHTML = buttons
@@ -1941,6 +2184,7 @@ function modal(title, body, buttons) {
 function applyLanguage() {
   document.title = L.documentTitle;
   const labels = {
+    hpModifierLabel: L.ui.hpModifierLabel,
     tableModeLabel: L.ui.tabletMode,
     adviceToggleLabel: L.ui.adviceToggle,
     soundToggleLabel: L.ui.soundToggle,
@@ -1964,6 +2208,7 @@ function applyLanguage() {
     diceResolveButton: L.ui.applyResult,
     modeAlternating: L.ui.modeAlternatingLabel,
     modeWholeTeam: L.ui.modeWholeTeamLabel,
+    modeElimination: L.ui.modeEliminationLabel,
     logDialogTitle: L.ui.logDialogTitle,
     closeLogDialog: L.ui.close,
     cancelAbility: L.ui.cancelAbility
@@ -1998,6 +2243,7 @@ $("soundToggle").onchange = () => {
 };
 
 $("logDialogButton").onclick = () => {
+  dismissCurrentAdvice();
   $("logDialogContent").innerHTML = $("log").innerHTML;
   $("logDialog").classList.add("open");
 };
@@ -2019,8 +2265,12 @@ $("openingDefenseRollButton").onclick = () => animateOpeningDie("alliance");
 $("diceResolveButton").onclick = () => resolveDiceAttack();
 $("modeAlternating").onclick = () => setTurnMode("alternating");
 $("modeWholeTeam").onclick = () => setTurnMode("wholeTeam");
+$("modeElimination").onclick = () => setTurnMode("elimination");
 $("openingDiceResolveButton").onclick = () => resolveOpeningRoll();
 $("openingDicePassButton").onclick = () => resolveOpeningRoll(true);
+if ($("hpModifier")) {
+  $("hpModifier").addEventListener("change", event => applyHpModifier(event.target.value));
+}
 
 $("cancelDiceDialogButton").onclick = () => {
   if (!diceRollState) return;

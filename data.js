@@ -45,7 +45,7 @@ const GAME_DATA = {
               sound: "execute.wav",
               desc: L.abilities.execute.desc,
               type: "execute",
-              amount: 2
+              percent: 0.20
             },
             {
               id: "shieldWall",
@@ -55,7 +55,8 @@ const GAME_DATA = {
               sound: "shield-wall.wav",
               desc: L.abilities.shieldWall.desc,
               type: "shield",
-              amount: 2
+              amount: 2,
+              scale: 1.25
             }
           ]
         },
@@ -83,7 +84,8 @@ const GAME_DATA = {
               sound: "firebomb.wav",
               desc: L.abilities.firebomb.desc,
               type: "firebomb",
-              amounts: [1, 2]
+              amounts: [1, 2],
+              scale: 1.250
             },
             {
               id: "regeneration",
@@ -93,7 +95,8 @@ const GAME_DATA = {
               sound: "regeneration.wav",
               desc: L.abilities.regeneration.desc,
               type: "regen",
-              amount: 2
+              amount: 2,
+              scale: 1.250
             }
           ]
         },
@@ -140,7 +143,8 @@ const GAME_DATA = {
               sound: "runes.wav",
               desc: L.abilities.runes.desc,
               type: "runes",
-              amount: 2
+              amount: 2,
+              scale: 1.250
             }
           ]
         },
@@ -160,6 +164,7 @@ const GAME_DATA = {
               desc: L.abilities.lifeDrain.desc,
               type: "drain",
               amount: 2,
+              scale: 1.250
             },
             {
               id: "deathAndDecay",
@@ -169,7 +174,8 @@ const GAME_DATA = {
               sound: "death-and-decay.wav",
               desc: L.abilities.deathAndDecay.desc,
               type: "damage",
-              amounts: [1, 1]
+              amounts: [1, 1],
+              scale: 1.250
             },
             {
               id: "whirlwind",
@@ -188,7 +194,8 @@ const GAME_DATA = {
               sound: "unholy-armor.wav",
               desc: L.abilities.unholyArmor.desc,
               type: "armor",
-              amount: 2
+              amount: 2,
+              scale: 1.25
             },
             {
               id: "darkPact",
@@ -198,7 +205,8 @@ const GAME_DATA = {
               sound: "dark-pact.wav",
               desc: L.abilities.darkPact.desc,
               type: "pact",
-              amounts: [1, 2]
+              amounts: [1, 2],
+              scale: 1.250
             }
           ]
         },
@@ -221,7 +229,8 @@ const GAME_DATA = {
               sound: "sunder.wav",
               desc: L.abilities.sunder.desc,
               type: "sunder",
-              amount: 2
+              amount: 2,
+              scale: 1.250
             },
             {
               id: "intercept",
@@ -240,7 +249,8 @@ const GAME_DATA = {
               sound: "defensive-stance.wav",
               desc: L.abilities.defensiveStance.desc,
               type: "stance",
-              amount: 1
+              amount: 1,
+              scale: 1.25
             }
           ]
         },
@@ -258,7 +268,8 @@ const GAME_DATA = {
               sound: "shot.wav",
               desc: L.abilities.aimedShot.desc,
               type: "damage",
-              amounts: [2, 3]
+              amounts: [2, 3],
+              scale: 1.250
             },
             {
               id: "silencingShot",
@@ -294,7 +305,8 @@ const GAME_DATA = {
               sound: "exorcism.wav",
               desc: L.abilities.exorcism.desc,
               type: "damage",
-              amount: 2
+              amount: 2,
+              scale: 1.250
             },
             {
               id: "holyShock",
@@ -304,7 +316,8 @@ const GAME_DATA = {
               sound: "holy-shock.wav",
               desc: L.abilities.holyShock.desc,
               type: "shock",
-              amounts: [2, 2]
+              amounts: [2, 2],
+              scale: 1.250
             },
             {
               id: "heal",
@@ -314,7 +327,8 @@ const GAME_DATA = {
               sound: "heal.wav",
               desc: L.abilities.heal.desc,
               type: "heal",
-              amount: 2
+              amount: 2,
+              scale: 1.250
             },
             {
               id: "cleanse",
@@ -342,7 +356,8 @@ const GAME_DATA = {
               sound: "lightning-strike.wav",
               desc: L.abilities.lightningStrike.desc,
               type: "lightning",
-              amounts: [2, 1]
+              amounts: [2, 1],
+              scale: 1.250
             },
             {
               id: "blizzard",
@@ -352,7 +367,8 @@ const GAME_DATA = {
               sound: "blizzard.wav",
               desc: L.abilities.blizzard.desc,
               type: "blizzard",
-              amounts: [1, 1]
+              amounts: [1, 1],
+              scale: 1.250
             },
             {
               id: "slow",
@@ -372,7 +388,8 @@ const GAME_DATA = {
               sound: "fireball.wav",
               desc: L.abilities.fireball.desc,
               type: "damage",
-              amount: 2
+              amount: 2,
+              scale: 1.250
             },
             {
               id: "invisibility",

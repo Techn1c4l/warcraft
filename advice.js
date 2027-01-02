@@ -93,7 +93,11 @@ function adviceHasStrippableBuff(unit) {
 function adviceExecuteThreshold() {
   const grunt = U['grunt'];
   const def = grunt && grunt.abilities.find(a => a.id === 'execute');
-  return def ? def.amount : 2;
+  return def && typeof def.percent === 'number' ? def.percent : 0.2;
+}
+
+function adviceExecuteCanKill(unit) {
+  return unit.hp <= Math.ceil(unit.maxHp * adviceExecuteThreshold());
 }
 
 // A target Fireball can actually damage: not Dodging, not Invisible, not shielded.
@@ -187,9 +191,9 @@ const UNIT_ADVICE = {
     const canAttack  = adviceCanAttack(unit);
     const enemies    = adviceEnemies(unit);
 
-    // 1. Execute — a target at ≤2 HP is a guaranteed kill.
+    // 1. Execute — a target at ≤20% HP is a guaranteed kill.
     if (canAbility) {
-      const executeTarget = enemies.find(t => t.hp <= 2);
+      const executeTarget = enemies.find(adviceExecuteCanKill);
       if (executeTarget) {
         return L.advice.grunt.execute(executeTarget.name);
       }

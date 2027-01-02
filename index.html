@@ -33,9 +33,13 @@
  <div class="teams">
   <div class="team horde">
     <h2 id="hordeHeading"></h2>
-    <div class="units" id="horde"></div>
+    <div class="team-board units" id="horde"></div>
   </div>
-  <div class="team alliance"><h2 id="allianceHeading"></h2><div class="units" id="alliance"></div></div></div>
+  <div class="team alliance">
+    <h2 id="allianceHeading"></h2>
+    <div class="team-board units" id="alliance"></div>
+  </div>
+</div>
  <p class="muted" id="gameInstructions"></p>
 </section>
 <aside class="panel">
@@ -63,7 +67,6 @@
         <div class="dice-effects"><b id="attackEffectsTitle"></b><div id="attackDiceEffects" class="dice-effects-content"></div></div>
         <button id="attackRollButton" type="button"></button>
       </section>
-
       <section id="defenseDicePanel" class="dice-player" aria-label="">
         <div class="dice-identity"><img id="defenseDiceIcon" class="dice-avatar" alt=""><h3 id="defenseDicePlayer"></h3></div>
         <div id="defenseDiceUnit" class="dice-unit"></div>
@@ -104,6 +107,23 @@
     <div class="opening-mode" id="openingModeControl">
       <button type="button" id="modeAlternating" class="mode-button"></button>
       <button type="button" id="modeWholeTeam" class="mode-button"></button>
+      <button type="button" id="modeElimination" class="mode-button"></button>
+    </div>
+    <div class="opening-hp" id="openingHpControl">
+      <label>
+        <span id="hpModifierLabel"></span>
+        <select id="hpModifier">
+          <option value="1.0" selected>1.0</option>
+          <option value="1.5">1.5</option>
+          <option value="2.0">2.0</option>
+          <option value="2.5">2.5</option>
+          <option value="3.0">3.0</option>
+          <option value="3.5">3.5</option>
+          <option value="4.0">4.0</option>
+          <option value="4.5">4.5</option>
+          <option value="5.0">5.0</option>
+        </select>
+      </label>
     </div>
     <div id="openingDiceResult" class="dice-result" aria-live="polite"></div>
     <div class="dice-footer">

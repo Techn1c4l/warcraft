@@ -10,7 +10,7 @@
 
 function abilityShieldWall({ caster, definition, finish })
 {
-  addEffect(caster, createEffect('shieldWall', { remaining: definition.amount }));
+  addEffect(caster, createEffect('shieldWall', { remaining: scaledAmount(definition.amount, definition) }));
   addLog(L.logs.shieldWall(caster.name, definition.amount));
   finish();
 }
@@ -38,9 +38,11 @@ function abilityShieldBash({ enemies, selectTarget, finish })
 
 function abilityExecute({ caster, enemies, selectTarget, definition, finish })
 {
+  const threshold = unit => unit.hp <= Math.ceil(unit.maxHp * definition.percent);
+
   selectTarget(
-    L.prompts.execute(definition.amount),
-    enemies.filter(target => target.hp <= definition.amount),
+    L.prompts.execute(definition),
+    enemies.filter(threshold),
     target =>
     {
       const probe = { type: 'harmful', cancelled: false, target: target };
@@ -66,7 +68,7 @@ function abilityRegeneration({ caster, definition, finish })
     return;
   }
 
-  const restored = restoreHealth(caster, definition.amount, L.abilities.regeneration.name);
+  const restored = restoreHealth(caster, scaledAmount(definition.amount, definition), L.abilities.regeneration.name);
 
   if(restored > 0)
   {
@@ -104,8 +106,8 @@ function abilityFirebomb({ caster, enemies, selectTarget, definition, finish })
 
     if (!probe.cancelled)
     {
-      const immediate = definition.amounts[0];
-      const burnAmount = definition.amounts[1];
+      const immediate = scaledAmount(definition.amounts[0], definition);
+      const burnAmount = scaledAmount(definition.amounts[1], definition);
 
       const dealt = hit(target, immediate, caster, 'ability');
 
@@ -217,7 +219,7 @@ function abilityLifeDrain({ caster, enemies, selectTarget, definition, finish })
       // and damage reactions don't apply. The enemy always loses up to
       // definition.amount HP (never below 1); the DK gains whatever fits
       // under its max HP.
-      const drain = Math.max(0, Math.min(definition.amount, target.hp - 1));
+      const drain = Math.max(0, Math.min(scaledAmount(definition.amount, definition), target.hp - 1));
 
       if (drain > 0)
       {
@@ -242,45 +244,38 @@ function abilityLifeDrain({ caster, enemies, selectTarget, definition, finish })
 
 function abilityDarkPact({ caster, allies, selectTarget, definition, finish })
 {
-  // A donor must be able to give at least 1 HP and still keep 1 HP.
   const donors = allies.filter(unit => unit.hp > 1);
 
   selectTarget(L.prompts.donor, donors, donor =>
   {
-    // A recipient must be able to receive at least 1 HP.
     const recipients = allies.filter(
       unit => unit.id !== donor.id && unit.hp < unit.maxHp
     );
 
-    selectTarget(L.prompts.recipient, recipients, recipient =>
-    {
-      const cost = definition.amounts[0];   // 1 — the donor's HP loss
-      const gain = definition.amounts[1];   // 2 — the recipient's HP gain
-
-      const wasBlocked = hasEffect(recipient, 'healBlock');
-
-      const amount = transferHealth(
-        donor,
-        recipient,
-        gain,
-        L.abilities.darkPact.name,
-        cost
-      );
-
-      if (amount > 0)
+    selectTarget(
+      L.prompts.recipient,
+      recipients,
+      recipient =>
       {
-        caster.medals.help++;
-    
-        addLog(L.logs.darkPact(amount, donor.name, recipient.name));
-      }
-      else if (!wasBlocked)
-      {
-        addLog(L.logs.darkPactNoTransfer(recipient.name));
-      }
+        const cost = scaledAmount(definition.amounts[0], definition);
+        const gain = scaledAmount(definition.amounts[1], definition);
 
-      finish();
-    });
-  });
+        const amount = transferHealth(donor, recipient, gain, L.abilities.darkPact.name, cost);
+        if (amount > 0) {
+          caster.medals.help++;
+          addLog(L.logs.darkPact(amount, donor.name, recipient.name));
+        }
+        finish();
+      },
+      null,
+      false,
+      { amount: scaledAmount(definition.amounts[1], definition), kind: 'heal' }  // recipient hint
+    );
+  },
+  null,
+  false,
+  { amount: scaledAmount(definition.amounts[0], definition), kind: 'damage' }    // donor hint
+  );
 }
 
 function abilityDeathAndDecay({ caster, definition, finish })
@@ -293,8 +288,8 @@ function abilityDeathAndDecay({ caster, definition, finish })
     return;
   }
 
-  const base = definition.amounts[0];
-  const bonus = definition.amounts[1];
+  const base = scaledAmount(definition.amounts[0], definition);
+  const bonus = scaledAmount(definition.amounts[1], definition);
 
   const strongest = enemies.reduce((best, unit) =>
   {
@@ -373,16 +368,19 @@ function abilitySunder({ caster, enemies, selectTarget, definition, finish })
 {
   selectTarget(L.prompts.enemy, enemies, target =>
   {
-    hit(target, definition.amount, caster, 'ability');
+    const dealt = hit(target, scaledAmount(definition.amount, definition), caster, 'ability');
 
-    const removed = stripOnePositiveEffect(target);
-
-    if (removed)
+    if (dealt > 0 && alive(target)) 
     {
-      addLog(L.logs.sunderStrip(
-        target.name,
-        L.effectNames[removed] || removed
-      ));
+      const removed = stripOnePositiveEffect(target);
+
+      if (removed)
+      {
+        addLog(L.logs.sunderStrip(
+          target.name,
+          L.effectNames[removed] || removed
+        ));
+      }
     }
 
     finish();
@@ -393,8 +391,8 @@ function abilityAimedShot({ caster, enemies, selectTarget, definition, finish })
 {
   selectTarget(L.prompts.enemy, enemies, target =>
   {
-    const base = definition.amounts[0];
-    const belowHalf = definition.amounts[1];
+    const base = scaledAmount(definition.amounts[0], definition);
+    const belowHalf = scaledAmount(definition.amounts[1], definition);
 
     const amount = target.hp * 2 < target.maxHp ? belowHalf : base;
     hit(target, amount, caster);
@@ -432,7 +430,7 @@ function abilityExorcism({ caster, enemies, selectTarget, definition, finish })
 {
   selectTarget(L.prompts.enemy, enemies, target =>
   {
-    hit(target, definition.amount, caster, 'ability', { bypassShield: true });
+    hit(target, scaledAmount(definition.amount, definition), caster, 'ability', { bypassShield: true });
     finish();
   });
 }
@@ -441,7 +439,7 @@ function abilityHeal({ caster, allies, selectTarget, definition, finish })
 {
   selectTarget(L.prompts.ally, allies, target =>
   {
-    const healing = restoreHealth(target, definition.amount, L.abilities.heal.name);
+    const healing = restoreHealth(target, scaledAmount(definition.amount, definition), L.abilities.heal.name);
 
     if (healing > 0)
     {
@@ -466,8 +464,8 @@ function abilityHolyShock({ caster, enemies, selectTarget, definition, finish })
 
     if (!probe.cancelled)
     {
-      const damageAmount = definition.amounts[0];
-      const healAmount = definition.amounts[1];
+      const damageAmount = scaledAmount(definition.amounts[0], definition);
+      const healAmount = scaledAmount(definition.amounts[1], definition);
 
       const dealt = hit(target, damageAmount, caster, 'ability');
 
@@ -535,10 +533,10 @@ function abilityLightningStrike({ caster, enemies, selectTarget, definition, fin
 {
   selectTarget(L.prompts.primary, enemies, primaryTarget =>
   {
-    const primary = definition.amounts[0];
-    const secondary = definition.amounts[1];
+    const primary = scaledAmount(definition.amounts[0], definition);
+    const secondary = scaledAmount(definition.amounts[1], definition);
 
-    hit(primaryTarget, primary, caster);
+    hit(primaryTarget, primary, caster, 'ability');
 
     const remainingEnemies = roster(enemy(caster.team)).filter(
       target => alive(target) && target.id !== primaryTarget.id
@@ -551,13 +549,15 @@ function abilityLightningStrike({ caster, enemies, selectTarget, definition, fin
     }
 
     selectTarget(
-      L.prompts.lightningSecondary(definition.amounts[1]),
+      L.prompts.lightningSecondary,
       remainingEnemies,
-      secondaryTarget =>
-      {
-        hit(secondaryTarget, secondary, caster);
+      secondaryTarget => {
+        hit(secondaryTarget, secondary, caster, 'ability');
         finish();
-      }
+      },
+      null,      // onSkip
+      false,     // allowEmpty
+      { amount: secondary }   // hint
     );
   });
 }
@@ -572,8 +572,8 @@ function abilityBlizzard({ caster, definition, finish })
     return;
   }
 
-  const base = definition.amounts[0];
-  const bonus = definition.amounts[1];
+  const base = scaledAmount(definition.amounts[0], definition);
+  const bonus = scaledAmount(definition.amounts[1], definition);
 
   const weakest = enemies.reduce((best, unit) =>
   {
@@ -603,7 +603,7 @@ function abilitySlow({ caster, enemies, selectTarget, definition, finish })
     {
       caster.medals.help++;
 
-      addEffect(target, createEffect('slow', { amount: definition.amount }));
+      addEffect(target, createEffect('slow', { amount: scaledAmount(definition.amount, definition) }));
       addLog(L.logs.slow(target.name));
     }
 
@@ -616,7 +616,7 @@ function abilityFireball({ caster, enemies, selectTarget, definition, finish })
   selectTarget(L.prompts.enemy, enemies, target =>
   {
     const stripped = stripShieldEffects(target);
-    const dealt = hit(target, definition.amount, caster, 'ability');
+    const dealt = hit(target, scaledAmount(definition.amount, definition), caster, 'ability');
 
     if(stripped.length > 0)
     {
